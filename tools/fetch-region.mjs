@@ -37,12 +37,14 @@ const done = j => { try { const st = fs.statSync(j.file); if (!st.size) return f
 const queue = jobs.filter(j => !done(j));
 console.log(`${jobs.length} tiles, ${queue.length} to fetch`);
 
-const EPS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+// one worker per public Overpass server; each waits between requests. VH_EPS (comma-separated) overrides the list.
+const EPS = process.env.VH_EPS ? process.env.VH_EPS.split(',') : ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let ok = 0, failed = 0;
 async function worker(ep) {
   while (queue.length) {
-    const j = queue.shift(); j.tries++;
+    const j = queue.shift(); if (done(j)) continue; j.tries++;
     try {
       const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 340000);
       const r = await fetch(ep, {method: 'POST', body: new URLSearchParams({data: j.q}), headers: {'User-Agent': 'volthaul-data-builder/0.3'}, signal: ctl.signal});
