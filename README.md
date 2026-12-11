@@ -27,7 +27,7 @@
 - **Shortlist**: pin sites, add notes, export as CSV or GeoJSON. Saved in your browser.
 - **Your own data** (Data tab; files never leave your browser):
   - GPS stop events (lat, lng, optional dwell minutes and truck count). Demand can come from open data, your file, or a blend.
-  - Truck traffic counts (lat, lng and a count column such as `trucks_per_day`, `hgv_aadt` or `aadt`). Each hexagon takes a distance-weighted average of counts within 30 km; hexagons with no count nearby leave the factor out. No counts are bundled: the India toll plaza figures we checked are not published under an open licence.
+  - Truck traffic counts (lat, lng and a count column such as `trucks_per_day`, `hgv_aadt` or `aadt`). Each hexagon takes a distance-weighted average of counts within 30 km; hexagons with no count nearby leave the factor out. No counts are bundled for India: the toll plaza figures we checked are not published under an open licence. Germany and the United States already come with open truck counts (BASt, CC BY 4.0; FHWA HPMS, public domain); yours are used alongside them.
   - Charger lists from a charging network or partner, so the service-gap score counts them.
   - Each has a **made-up sample** button, so people can see the feature without a file.
 - **Anywhere else**: in the full version, **Scan this view** (Data tab) pulls truck stops, chargers, substations and motorways for any region from OpenStreetMap.
@@ -68,8 +68,9 @@ All of these use OpenStreetMap through the Overpass API. The main server is ofte
 4. `cd tools`, `npm install` (once), then from the project folder `node tools/build-data.mjs <that folder>`.
 
 **Europe and the United States**
-1. Put Overpass downloads for the region in a folder: `roads/t_<lat>_<lng>.json` (4 by 4 degrees) and `pois/p_<lat>_<lng>.csv` (8 by 8 degrees), only for tiles that touch the region. The queries are in the header of `tools/build-region.mjs`.
-2. `node tools/build-region.mjs <that folder> europe <path to ne_50m_admin_0_countries.geojson>` (or `us`).
+1. `node tools/fetch-region.mjs <raw folder> <path to ne_50m_admin_0_countries.geojson> europe` downloads the Overpass tiles that touch the region into `<raw folder>/europe` (`roads/` 4 by 4 degrees, `pois/` 8 by 8 degrees; the queries are in the header of `tools/build-region.mjs`). It retries busy servers and skips tiles it already has.
+2. `node tools/fetch-counts.mjs <raw folder>` saves the open truck counts (Germany into `europe/`, the United States into the North America folder).
+3. `node tools/build-region.mjs <raw folder>/europe europe <path to ne_50m_admin_0_countries.geojson>`. Region ids and boxes are in `tools/regions.mjs`.
 
 Both builders keep every junction so the app can route on the network, bridge short gaps where a highway briefly becomes an ordinary road, and pre-count highway km per hexagon so phones stay fast (`tools/roads-lib.mjs`).
 

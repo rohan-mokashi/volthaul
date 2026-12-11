@@ -285,6 +285,7 @@ pre{background:var(--soft);border-radius:8px;padding:10px;font-size:12.5px;overf
 22.3072,73.1812,8400,Vadodara bypass
 21.1702,72.8311,6100,Surat ring road</pre>
     <div id="cntInfo"></div>
+    <div id="cntOpen"></div>
     <h3>How the score works</h3>
     <p class="note">Each hexagon that touches a highway or holds a truck stop gets up to five factors between 0 and 1:</p>
     <dl style="font-size:13.5px;margin-bottom:10px">
@@ -297,7 +298,7 @@ pre{background:var(--soft);border-radius:8px;padding:10px;font-size:12.5px;overf
     <p class="note">Where no count lies within 30 km, Truck traffic is left out of that hexagon and the other weights share its score.</p>
     <p class="note">The score is the weighted average × 100. Open-data demand is a proxy: fuel stations count 1, rest areas 3, truck parking 4. Your own CSV replaces or blends with it, measured in truck-hours.</p>
     <h3>Sources and licences</h3>
-    <p class="note">Map points and the highway networks for India, Europe and the United States: © OpenStreetMap contributors, ODbL 1.0 (openstreetmap.org/copyright). Basemap and cities: Natural Earth, public domain. Routing runs in your browser on that highway network. Live basemap tiles, where available: OpenFreeMap, built from OpenStreetMap. Hexagon grid: H3 (Apache 2.0). Map engine: MapLibre GL JS (BSD-3-Clause).</p>
+    <p class="note">Map points and the highway networks for India, Europe and the United States: © OpenStreetMap contributors, ODbL 1.0 (openstreetmap.org/copyright). Basemap and cities: Natural Earth, public domain. Routing runs in your browser on that highway network. Live basemap tiles, where available: OpenFreeMap, built from OpenStreetMap. Truck traffic counts that come with the map data: Germany, Bundesanstalt für Straßenwesen (BASt) automatic counting stations, CC BY 4.0, heavy vehicles per day from the latest year each station has; United States, FHWA Highway Performance Monitoring System, public domain, truck AADT on Interstates and freeways averaged per hexagon. Hexagon grid: H3 (Apache 2.0). Map engine: MapLibre GL JS (BSD-3-Clause).</p>
   </section>
 </aside>
 
@@ -366,7 +367,7 @@ const FACTORS = [
   {k:'C', name:'Corridor load', d:'Kilometres of major highway passing through, weighted by road class.'},
   {k:'G', name:'Grid reach', d:'How close the nearest substation is, and how high its voltage.'},
   {k:'P', name:'Service gap', d:'How far the nearest existing charger is. Far away means an unserved gap.'},
-  {k:'T', name:'Truck traffic', d:'Trucks per day from traffic counts you load in the Data tab. Hexagons with no count within 30 km leave it out.'}];
+  {k:'T', name:'Truck traffic', d:'Trucks per day from traffic counts: open counts that come with the Germany and United States data, plus any you load in the Data tab. Hexagons with no count within 30 km leave it out.'}];
 const PRESETS = {'Balanced':{D:6,C:5,G:5,P:4,T:5}, 'Demand first':{D:10,C:6,G:2,P:2,T:8}, 'Grid-ready':{D:4,C:3,G:10,P:3,T:3}, 'Fill the gaps':{D:4,C:6,G:3,P:10,T:4}};
 const TOPS = [[100,'All scored'],[30,'Top 30%'],[15,'Top 15%'],[7,'Top 7%'],[3,'Top 3%']];
 const LAYERS = [['hex','Score hexagons',null],['corr','Highway corridors','#8c7a5b'],['stops','Truck stops and parking','#0f766e'],['fuel','Fuel stations','#8a8f98'],['sub','Substations','#2563eb'],['chg','Existing chargers','#0891b2'],['csv','My stop data','#c2410c'],['cnt','Traffic counts','#7c3aed']];
@@ -385,7 +386,9 @@ const save = () => { store.set('vh.settings.v1', S); writeHash(); };
 const twOf = c => (S.w.D + S.w.C + S.w.G + S.w.P + (c.T == null ? 0 : S.w.T)) || 1;   // Truck traffic only counts where a count is near
 let shortlist = store.get('vh.shortlist.v1', []);
 let cells = new Map(), ranked = [], selected = null, csvRows = [], liveOK = false, dark = false;
-let counts = [], cntGrid = new Grid();   // [lat,lng,trucksPerDay,name]
+let counts = [], openCnt = [], cntAll = [], cntGrid = new Grid();   // [lat,lng,trucksPerDay,name]: the user's counts, open counts that came with a region, and both together
+const openCntSrc = [];   // [{region, sources, n}] for the Data tab and the credits
+function rebuildCnt() { cntAll = openCnt.concat(counts); cntGrid = new Grid(); for (const r of cntAll) cntGrid.add(r[0], r[1], r[2]); }
 let tool = 'inspect';
 
 // ---------- data model ----------
@@ -476,6 +479,11 @@ async function loadRegionsInView() {   // loads a bundled region the first time 
         if (!(i & 511)) await pause(40 + 30 * i / cls.length);
       }
     }
+    if (d.counts && d.counts.rows.length) {   // open truck counts that come with the region: [dLat, dLng, trucks/day, source] in 1e-4 degrees
+      const c = d.counts.rows; let la = 0, ln = 0, n = 0;
+      for (let i = 0; i < c.length; i += 4) { la += c[i]; ln += c[i+1]; openCnt.push([la / 1e4, ln / 1e4, c[i+2], d.counts.sources[c[i+3]] || '']); n++; }
+      openCntSrc.push({region:r.name, sources:d.counts.sources, n}); rebuildCnt(); refreshCnt(); renderOpenCnt();
+    }
     loadedRegions.push({name:r.name, built:d.built, note:d.note});
     regionState[r.id] = 'ready';
     let ticks = 0; await computeAsync(() => say(70 + Math.min(28, ++ticks)));
@@ -561,7 +569,7 @@ function* computeSteps() {
     c.P = hasChg ? (g ? 1 - Math.exp(-g.d / 40) : 1) : 1;
     c.trk = null; c.trkN = 0; c.trkKm = null;
     c.reg = regionOf(lat, lng);
-    if (counts.length) { const near = cntGrid.within(lat, lng, 30); if (near.length) { let sw = 0, sv = 0, dmin = Infinity; for (const p of near) { const d = km(lat, lng, p[0], p[1]), q = 1 / Math.max(1, d) ** 2; dmin = Math.min(dmin, d); sw += q; sv += p[2] * q; } c.trk = sv / sw; c.trkN = near.length; c.trkKm = dmin; } }
+    if (cntAll.length) { const near = cntGrid.within(lat, lng, 30); if (near.length) { let sw = 0, sv = 0, dmin = Infinity; for (const p of near) { const d = km(lat, lng, p[0], p[1]), q = 1 / Math.max(1, d) ** 2; dmin = Math.min(dmin, d); sw += q; sv += p[2] * q; } c.trk = sv / sw; c.trkN = near.length; c.trkKm = dmin; } }
   }
   const useCsv = csvRows.length && S.src !== 'proxy', groups = new Map();
   for (const c of list) (groups.get(c.reg) || groups.set(c.reg, []).get(c.reg)).push(c);
@@ -633,13 +641,13 @@ function buildReport(c, img) {
   const subs = subGrid.within(c.lat, c.lng, 40).map(p => ({d:dist(p), kv:p[2]})).sort(byD).slice(0, 3);
   const chgs = chgGrid.within(c.lat, c.lng, 80).map(p => ({d:dist(p)})).sort(byD).slice(0, 3);
   let stops10 = 0, fuel10 = 0; for (const p of pts) { if (p[2] > 2 || Math.abs(p[0] - c.lat) > .1) continue; if (dist(p) <= 10) p[2] === 0 ? fuel10++ : stops10++; }
-  const cnts = counts.length ? cntGrid.within(c.lat, c.lng, 30).map(p => ({d:dist(p), v:p[2]})).sort(byD).slice(0, 3) : [];
+  const cnts = cntAll.length ? cntGrid.within(c.lat, c.lng, 30).map(p => ({d:dist(p), v:p[2]})).sort(byD).slice(0, 3) : [];
   const what = {
     D: `${c.park} truck parking, ${c.rest} rest areas, ${c.fuel} fuel stations${csvRows.length && S.src !== 'proxy' ? `; ${fmt(c.csv, 1)} truck-hours of your stop data` : ''}`,
     C: `${fmt(c.road, 1)} km of major highway, weighted by class`,
     G: c.subKm == null ? 'No substation found within reach' : `${fmt(c.subKm, 1)} km to a ${c.subKv ? c.subKv + ' kV substation' : 'substation of unknown voltage'}`,
     P: c.chgKm == null ? 'No public charger found' : `${fmt(c.chgKm, 1)} km to the nearest public charger`,
-    T: c.trk != null ? `about ${fmt(c.trk)} trucks/day from ${c.trkN} count${c.trkN === 1 ? '' : 's'} within 30 km` : counts.length ? 'No traffic count within 30 km, so left out' : 'No traffic counts loaded, so left out'};
+    T: c.trk != null ? `about ${fmt(c.trk)} trucks/day from ${c.trkN} count${c.trkN === 1 ? '' : 's'} within 30 km` : cntAll.length ? 'No traffic count within 30 km, so left out' : 'No traffic counts loaded, so left out'};
   const resName = {4:'Regional', 5:'District', 6:'Town'}[S.res], topPct = Math.max(1, Math.ceil(100 * c.rank / c.of));
   const link = shareUrl();
   el.innerHTML = `<div class="bar-r"><span class="note" style="margin-right:auto">${inFrame ? 'Printing may be blocked in this preview. <a href="' + esc(link) + '&report" target="_blank" rel="noopener">Open on the public site</a> to print.' : 'Your browser can save this page as a PDF.'}</span><button class="btn" id="rpLink">Copy link</button><button class="btn primary" id="rpPrint">Print or save as PDF</button><button class="btn" id="rpClose">Close</button></div>
@@ -671,7 +679,7 @@ function buildReport(c, img) {
      <h3>Notes</h3><textarea id="rpNote" placeholder="Land owner, access, next step">${esc(pin ? pin.note : '')}</textarea><div class="pnote" id="rpNoteP">${esc(pin ? pin.note : '')}</div></div>
    </div>
    <p class="note" style="margin-top:12px">Scenario: ${FACTORS.map(f => f.name + ' ' + w[f.k]).join(' · ')} · showing ${esc(TOPS.find(([t]) => t === S.top)?.[1] || '')}. Demand from ${{proxy:'open data', csv:'your stop data', blend:'open data and your stop data'}[csvRows.length ? S.src : 'proxy']}.</p>
-   <p class="fine">Scores rank this hexagon against the others in the loaded data; they are not a forecast of demand or revenue, and open data is incomplete in places. Map data © OpenStreetMap contributors, ODbL 1.0 · Natural Earth · OpenFreeMap. Hexagon grid: H3. ${counts.length || csvRows.length ? 'Includes data loaded by the user. ' : ''}Reopen this scenario: <a href="${esc(link)}">${esc(link)}</a></p>
+   <p class="fine">Scores rank this hexagon against the others in the loaded data; they are not a forecast of demand or revenue, and open data is incomplete in places. Map data © OpenStreetMap contributors, ODbL 1.0 · Natural Earth · OpenFreeMap. Hexagon grid: H3. ${cnts.length && openCntSrc.length ? 'Truck counts: ' + [...new Set(openCntSrc.flatMap(o => o.sources))].map(esc).join('; ') + '. ' : ''}${counts.length || csvRows.length ? 'Includes data loaded by the user. ' : ''}Reopen this scenario: <a href="${esc(link)}">${esc(link)}</a></p>
   </article>`;
   $('#rpClose').onclick = closeReport;
   $('#rpPrint').onclick = () => { try { window.print(); } catch { toast('Printing is blocked here. Open the public site to print.'); } };
@@ -737,7 +745,10 @@ function refreshPoints() {
 }
 function corrLayer(id, source) { return {id, type:'line', source, layout:{'line-cap':'round','line-join':'round', visibility:S.layers.corr ? 'visible' : 'none'}, paint:{'line-color':dark ? '#b49a6c' : '#8c7a5b', 'line-opacity':.5, 'line-width':['interpolate',['linear'],['zoom'],3,['*',.5,['get','w']],7,['*',1.4,['get','w']],10,['*',3,['get','w']]]}}; }
 function addRegionRoads(id) { const p = packs.find(p => p.region === id); map.addSource('vh-corr-' + id, {type:'geojson', data:p.geoUrl || roadsFC(id), tolerance:1.2, maxzoom:10}); map.addLayer(corrLayer('corr-' + id, 'vh-corr-' + id), 'hex'); }
-function refreshCnt() { map && map.getSource('vh-cnt') && map.getSource('vh-cnt').setData({type:'FeatureCollection', features:counts.map(r => ({type:'Feature', properties:{v:r[2]}, geometry:{type:'Point', coordinates:[r[1], r[0]]}}))}); }
+function renderOpenCnt() {
+  $('#cntOpen').innerHTML = openCntSrc.length ? `<p class="note">Open counts that came with the map data, used alongside any you load: ${openCntSrc.map(o => `<b>${esc(o.region)}</b>, ${fmt(o.n)} points (${o.sources.map(esc).join('; ')})`).join('. ')}. They stay when you remove your own counts.</p>` : '';
+}
+function refreshCnt() { map && map.getSource('vh-cnt') && map.getSource('vh-cnt').setData({type:'FeatureCollection', features:cntAll.map(r => ({type:'Feature', properties:{v:r[2]}, geometry:{type:'Point', coordinates:[r[1], r[0]]}}))}); }
 function refreshCsv() { map && map.getSource('vh-csv') && map.getSource('vh-csv').setData({type:'FeatureCollection', features:csvRows.slice(0, 60000).map(r => ({type:'Feature', properties:{}, geometry:{type:'Point', coordinates:[r[1], r[0]]}}))}); }
 
 // city labels for the offline basemap (no font downloads needed)
@@ -769,7 +780,7 @@ function renderMix() {
   $('#demandSrc').innerHTML = srcs.map(([v, l]) => `<button class="chip" aria-pressed="${S.src === v}" data-s="${v}" ${v !== 'proxy' && !csvRows.length ? 'disabled' : ''}>${l}</button>`).join('');
   $('#demandNote').textContent = csvRows.length ? `${fmt(csvRows.length)} of your stop events loaded.` : 'Load your own GPS stop data in the Data tab to unlock the other two.';
   $('#layers').innerHTML = LAYERS.map(([k, l, c]) => `<label class="check"><input type="checkbox" data-l="${k}" ${S.layers[k] ? 'checked' : ''}>${c ? `<span class="sw" style="background:${c}"></span>` : '<span class="sw" style="background:linear-gradient(90deg,#ffc066,#a3184f)"></span>'}${l}</label>`).join('');
-  $('#legendPts').innerHTML = LAYERS.filter(([k, , c]) => c && S.layers[k] && (k !== 'csv' || csvRows.length) && (k !== 'cnt' || counts.length)).map(([, l, c]) => `<div class="row" style="gap:6px"><span class="sw" style="background:${c}"></span>${l}</div>`).join('');
+  $('#legendPts').innerHTML = LAYERS.filter(([k, , c]) => c && S.layers[k] && (k !== 'csv' || csvRows.length) && (k !== 'cnt' || cntAll.length)).map(([, l, c]) => `<div class="row" style="gap:6px"><span class="sw" style="background:${c}"></span>${l}</div>`).join('');
 }
 $('#p-mix').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
@@ -800,7 +811,7 @@ function refreshInspect() {
    <dt>Chargers already here</dt><dd class="num">${c.chg}</dd></dl>
    <h3>Nearby</h3><dl>
    <dt>Nearest substation</dt><dd class="num">${c.subKm == null ? 'none found' : fmt(c.subKm, 1) + ' km' + (c.subKv ? ' · ' + c.subKv + ' kV' : ' · voltage unknown')}</dd>
-   <dt>Nearest public charger</dt><dd class="num">${c.chgKm == null ? 'none found' : fmt(c.chgKm, 1) + ' km'}</dd>${counts.length ? `<dt>Truck traffic</dt><dd class="num">${c.trk == null ? 'no count within 30 km' : fmt(c.trk) + ' trucks/day'}</dd>` : ''}</dl>
+   <dt>Nearest public charger</dt><dd class="num">${c.chgKm == null ? 'none found' : fmt(c.chgKm, 1) + ' km'}</dd>${cntAll.length ? `<dt>Truck traffic</dt><dd class="num">${c.trk == null ? 'no count within 30 km' : fmt(c.trk) + ' trucks/day'}</dd>` : ''}</dl>
    <p class="note" style="margin-top:12px">Open data is incomplete in places. Check the site on the ground before committing.</p>`;
   $('#pinBtn').onclick = () => { togglePin(c); refreshInspect(); };
   $('#zoomBtn').onclick = () => map.flyTo({center:[c.lng, c.lat], zoom:Math.max(map.getZoom(), S.res + 4)});
@@ -891,7 +902,7 @@ function parseCounts(text) {
 }
 const fitRows = rows => { let mnLat = 90, mxLat = -90, mnLng = 180, mxLng = -180; rows.forEach(([a, b]) => { mnLat = Math.min(mnLat, a); mxLat = Math.max(mxLat, a); mnLng = Math.min(mnLng, b); mxLng = Math.max(mxLng, b); }); map.fitBounds([[mnLng, mnLat], [mxLng, mxLat]], {padding:60, maxZoom:9}); };
 function useCounts(rows, name, sample) {
-  counts = rows; cntGrid = new Grid(); rows.forEach(r => cntGrid.add(r[0], r[1], r[2]));
+  counts = rows; rebuildCnt();
   if (!S.w.T) { S.w.T = 5; save(); }
   refreshCnt(); compute(); renderMix(); refreshInspect();
   const tot = rows.reduce((a, r) => a + r[2], 0);
@@ -900,7 +911,7 @@ function useCounts(rows, name, sample) {
   fitRows(rows);
   toast(sample ? 'Made-up counts loaded. Purple dots are the count points.' : 'Your traffic counts are loaded');
 }
-function clearCounts() { counts = []; cntGrid = new Grid(); refreshCnt(); compute(); renderMix(); refreshInspect(); $('#cntInfo').innerHTML = ''; toast('Traffic counts removed'); }
+function clearCounts() { counts = []; rebuildCnt(); refreshCnt(); compute(); renderMix(); refreshInspect(); $('#cntInfo').innerHTML = ''; toast('Traffic counts removed'); }
 function sampleCounts() {   // made-up counts on highways in view, so the feature can be tried without a file
   let seed = 20261211; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   const b = map.getBounds(); let lines = roadLines.filter(r => r.w && r.coords.some(p => b.contains(p)));
@@ -1043,7 +1054,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#report
   window.__volthaul = {get map() { return map; }, get ranked() { return ranked; }};   // read-only handle for tools/smoke.mjs
   map = new maplibregl.Map({container:'map', style:liveOK ? liveStyle() : offlineStyle(), center:hashView ? hashView.center : sharedSite ? h3.cellToLatLng(sharedSite).reverse() : [80.5, 22.5], zoom:hashView ? hashView.zoom : sharedSite ? S.res + 3 : narrow.matches ? 3.4 : 4.1, attributionControl:false, maxPitch:0, dragRotate:false});
   map.touchZoomRotate.disableRotation();
-  map.addControl(new maplibregl.AttributionControl({compact:true, customAttribution:'Points © OpenStreetMap contributors (ODbL) · Natural Earth' + (liveOK ? ' · OpenFreeMap' : '')}), 'bottom-right');
+  map.addControl(new maplibregl.AttributionControl({compact:true, customAttribution:'Points © OpenStreetMap contributors (ODbL) · Natural Earth · Truck counts: BASt (CC BY 4.0), FHWA HPMS' + (liveOK ? ' · OpenFreeMap' : '')}), 'bottom-right');
   map.addControl(new maplibregl.NavigationControl({showCompass:false}), 'bottom-right');
   map.on('style.load', addOverlay);
   map.once('style.load', () => setTimeout(() => { $('#boot').classList.add('gone'); drawLabels(); banner(); if (narrow.matches) $('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'); }, 50));

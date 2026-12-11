@@ -9,6 +9,7 @@
 //      nwr["amenity"="charging_station"]["hgv"~"^(yes|designated)$"];  nwr["amenity"="charging_station"]["socket:mcs"];
 //      nwr["power"="substation"]["substation"!~"minor_distribution|traction|converter|industrial"];);out center qt;
 // Only tiles touching the region's countries are needed.
+// Openly licensed truck counts, if fetch-counts.mjs saved some in the raw folder (counts.json), go in as well.
 //
 // Differences from India, on purpose:
 //  - chargers are only those tagged for trucks (hgv=yes/designated, or a megawatt MCS socket); car chargers are everywhere
@@ -81,9 +82,20 @@ for (const [v, h] of order) {
   for (const [la, ln, k, e] of g) { pts.push(la - pl, ln - pg, k, e); pl = la; pg = ln; }
 }
 
+// Truck traffic counts: {sources, rows:[dLat, dLng, trucksPerDay, sourceIndex, ...]} in 1e-4 degree steps, sorted by latitude
+let counts = null;
+const cf = path.join(RAW, 'counts.json');
+if (fs.existsSync(cf)) {
+  const c = JSON.parse(fs.readFileSync(cf, 'utf8')), rows = [];
+  let pl = 0, pg = 0;
+  for (const [lat, lng, v, s] of c.rows.map(([a, b, v, s]) => [Math.round(a * 1e4), Math.round(b * 1e4), v, s]).sort((a, b) => a[0] - b[0] || a[1] - b[1])) { rows.push(lat - pl, lng - pg, v, s); pl = lat; pg = lng; }
+  counts = {sources: c.sources, rows};
+  console.log('counts', c.rows.length, 'points from', c.sources.join('; '));
+}
+
 const built = new Date().toISOString().slice(0, 10);
 const file = path.join(OUT, `region-${ID}.js`);
 fs.writeFileSync(file, `/* Data (c) OpenStreetMap contributors, ODbL 1.0, openstreetmap.org/copyright. Extract built ${built} */\n` +
-  'window.VH_REGION=' + JSON.stringify({id: ID, name: R.name, built, note: 'Chargers here are only those tagged for trucks. Substations are the transmission grid (33 kV and up). Points more than about 15 km from a highway are left out.', pres: bins.res, ptail: tailLen, pcells, pts, roads: {lines: net.enc, bins}}) + ';\n');
+  'window.VH_REGION=' + JSON.stringify({id: ID, name: R.name, built, note: 'Chargers here are only those tagged for trucks. Substations are the transmission grid (33 kV and up). Points more than about 15 km from a highway are left out.' + (counts ? ' Truck traffic comes from ' + counts.sources.map(s => s.replace(/ \(.*\)$/, '')).join(' and ') + '.' : ''), pres: bins.res, ptail: tailLen, pcells, pts, roads: {lines: net.enc, bins}, counts}) + ';\n');
 const size = fs.statSync(file).size;
 console.log(file, (size / 1e6).toFixed(1), 'MB,', (zlib.gzipSync(fs.readFileSync(file)).length / 1e6).toFixed(1), 'MB gzipped');

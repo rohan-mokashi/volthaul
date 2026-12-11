@@ -53,6 +53,10 @@ try {
   const ranks = await reg.page.evaluate(() => { const firsts = {}; for (const c of window.__volthaul.ranked) if (!firsts[c.reg]) firsts[c.reg] = {reg: c.reg, rank: c.rank, of: c.of}; return Object.values(firsts); });
   check(['india', 'europe', 'us'].every(id => ranks.some(r => r.reg === id && r.rank === 1)), 'each region has its own #1 (' + ranks.map(r => `${r.reg}: ${r.of} ranked`).join(', ') + ')');
 
+  // open truck counts come with the region data and feed the Truck traffic score there
+  const oc = await reg.page.evaluate(() => ({de: window.__volthaul.ranked.filter(c => c.reg === 'europe' && c.T != null).length, note: document.querySelector('#cntOpen').textContent}));
+  check(oc.de > 500 && /BASt/.test(oc.note), `open truck counts score hexagons in Germany (${oc.de})`);
+
   // a hexagon below the Top-% filter can still be selected, and its outline is drawn
   const below = await reg.page.evaluate(async () => {
     const c = window.__volthaul.ranked.find(c => !c.on && c.reg === 'india'); if (!c) return 'no hidden hexagon';
