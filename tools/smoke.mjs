@@ -53,6 +53,16 @@ try {
   const ranks = await reg.page.evaluate(() => { const firsts = {}; for (const c of window.__volthaul.ranked) if (!firsts[c.reg]) firsts[c.reg] = {reg: c.reg, rank: c.rank, of: c.of}; return Object.values(firsts); });
   check(['india', 'europe', 'us'].every(id => ranks.some(r => r.reg === id && r.rank === 1)), 'each region has its own #1 (' + ranks.map(r => `${r.reg}: ${r.of} ranked`).join(', ') + ')');
 
+  // a hexagon below the Top-% filter can still be selected, and its outline is drawn
+  const below = await reg.page.evaluate(async () => {
+    const c = window.__volthaul.ranked.find(c => !c.on && c.reg === 'india'); if (!c) return 'no hidden hexagon';
+    const m = window.__volthaul.map; m.jumpTo({center: [c.lng, c.lat], zoom: 7}); await new Promise(r => setTimeout(r, 800));
+    m.fire('click', {lngLat: {lng: c.lng, lat: c.lat}, point: m.project([c.lng, c.lat])});
+    await new Promise(r => setTimeout(r, 500));
+    return m.getSource('vh-hex')._data.features.some(f => f.properties.h === c.h && f.properties.on === 0) && /Below the current filter/.test(document.querySelector('#p-inspect').textContent) ? 'ok' : 'outline missing';
+  });
+  check(below === 'ok', 'a hexagon below the filter can be inspected and outlined (' + below + ')');
+
   // switching light/dark rebuilds the map style; Volthaul's own layers, region roads included, must come back
   const themed = await reg.page.evaluate(async () => {
     const m = window.__volthaul.map, t0 = performance.now();

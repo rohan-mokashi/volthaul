@@ -1,6 +1,7 @@
-// Builds data/region-<id>.js for a region the app loads when the map moves there (Europe, United States).
+// Builds data/region-<id>.js for a region the app loads when the map moves there (see regions.mjs).
+// Download its raw data first with fetch-region.mjs.
 //
-// Usage:  node tools/build-region.mjs <raw region folder> <europe|us> <ne_50m_admin_0_countries.geojson>
+// Usage:  node tools/build-region.mjs <raw region folder> <region id from regions.mjs> <ne_50m_admin_0_countries.geojson>
 // The raw folder holds Overpass downloads in tiles:
 //   roads/t_<lat>_<lng>.json  4x4 degrees:  [out:json];way["highway"="motorway"](bbox);out skel geom qt;out count;way["highway"="trunk"](bbox);out skel geom qt;
 //   pois/p_<lat>_<lng>.csv    8x8 degrees:  [out:csv(::type,::lat,::lon,amenity,highway,power,voltage,hgv,substation,"socket:mcs";true;",")];
@@ -22,14 +23,11 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { latLngToCell, gridDisk } from 'h3-js';
 import { readTiles, buildLines, binLines, pieces, countryTest } from './roads-lib.mjs';
+import { REGIONS } from './regions.mjs';
 
 const [RAW, ID, NE] = process.argv.slice(2);
-const REGIONS = {
-  europe: {name: 'Europe', box: [-12, 34, 45, 72], pick: f => f.properties.CONTINENT === 'Europe' || ['TUR', 'CYP'].includes(f.properties.ADM0_A3)},
-  us: {name: 'United States', box: [-126, 24, -66, 50], pick: f => f.properties.ADM0_A3 === 'USA'},
-};
 const R = REGIONS[ID];
-if (!RAW || !R || !NE) { console.error('usage: node tools/build-region.mjs <raw folder> <europe|us> <ne countries geojson>'); process.exit(1); }
+if (!RAW || !R || !NE) { console.error('usage: node tools/build-region.mjs <raw folder> <' + Object.keys(REGIONS).join('|') + '> <ne countries geojson>'); process.exit(1); }
 const OUT = process.env.VH_OUT || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
 const near = countryTest(JSON.parse(fs.readFileSync(NE, 'utf8')).features.filter(R.pick));
 const inBox = ([la, ln]) => ln >= R.box[0] && ln <= R.box[2] && la >= R.box[1] && la <= R.box[3];
