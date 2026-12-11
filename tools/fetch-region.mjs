@@ -37,9 +37,9 @@ const done = j => { try { const st = fs.statSync(j.file); if (!st.size) return f
 const queue = jobs.filter(j => !done(j));
 console.log(`${jobs.length} tiles, ${queue.length} to fetch`);
 
-// one worker per public Overpass server; each waits between requests. VH_EPS (comma-separated) overrides the list.
-const EPS = process.env.VH_EPS ? process.env.VH_EPS.split(',') : ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+// one worker per public Overpass server; each waits between requests. VH_EPS (comma-separated) overrides the list,
+// e.g. to add another public instance when it is up (check it with a real query first: some answer 200 with an error page).
+const EPS = process.env.VH_EPS ? process.env.VH_EPS.split(',') : ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let ok = 0, failed = 0;
 async function worker(ep) {
