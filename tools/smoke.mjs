@@ -57,6 +57,20 @@ try {
   const oc = await reg.page.evaluate(() => ({de: window.__volthaul.ranked.filter(c => c.reg === 'europe' && c.T != null).length, note: document.querySelector('#cntOpen').textContent}));
   check(oc.de > 500 && /BASt/.test(oc.note), `open truck counts score hexagons in Germany (${oc.de})`);
 
+  // pinned sites compare side by side, and the table follows weight changes
+  const cmp = await reg.page.evaluate(async () => {
+    const m = window.__volthaul.map, rk = window.__volthaul.ranked.filter(c => c.reg === 'india');
+    for (const c of [rk[0], rk[20], rk[200]]) { m.fire('click', {lngLat: {lng: c.lng, lat: c.lat}, point: m.project([c.lng, c.lat])}); await new Promise(r => setTimeout(r, 300)); document.querySelector('#pinBtn').click(); }
+    document.querySelector('[data-tab=short]').click(); document.querySelector('#slCmpBtn').click();
+    const t = document.querySelector('#slCmp table'); if (!t) return 'no table';
+    const cols = t.rows[0].cells.length - 1, before = t.rows[1].cells[1].textContent;
+    const w = document.querySelector('#wD'); w.value = 0; w.dispatchEvent(new Event('input', {bubbles: true})); await new Promise(r => setTimeout(r, 800));
+    const after = document.querySelector('#slCmp table').rows[1].cells[1].textContent;
+    document.querySelector('#slClear').click(); document.querySelector('#slClear').click();
+    return cols === 3 && before !== after && document.querySelector('#slActions').offsetParent === null ? 'ok' : `cols ${cols}, score ${before} then ${after}`;
+  });
+  check(cmp === 'ok', 'shortlisted sites compare side by side (' + cmp + ')');
+
   // a hexagon below the Top-% filter can still be selected, and its outline is drawn
   const below = await reg.page.evaluate(async () => {
     const c = window.__volthaul.ranked.find(c => !c.on && c.reg === 'india'); if (!c) return 'no hidden hexagon';

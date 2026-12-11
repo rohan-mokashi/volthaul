@@ -60,7 +60,7 @@ button{cursor:pointer}
 .tabs button[aria-selected=true]{color:var(--ink);border-color:var(--accent)}
 .tabs .count{display:inline-block;min-width:18px;padding:0 5px;margin-left:4px;border-radius:9px;background:var(--soft);font-size:12px;color:var(--ink)}
 .pane{flex:1;overflow:auto;padding:16px}
-.pane[hidden]{display:none}
+[hidden]{display:none!important}   /* layout classes such as .row must not un-hide things */
 h2{font:600 22px/1.1 "Barlow Condensed",sans-serif;margin:0 0 4px}
 h3{font-size:13.5px;font-weight:600;margin:18px 0 8px;color:var(--mute)}
 p{margin:0 0 10px}
@@ -93,6 +93,13 @@ dt{color:var(--mute)}dd{margin:0;text-align:right}
 .empty{color:var(--mute);text-align:center;padding:28px 8px}
 .sl{border-bottom:1px solid var(--line);padding:10px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px}
 .sl b{font-weight:600}
+.cmp{overflow-x:auto;margin-top:14px;border:1px solid var(--line);border-radius:10px}
+.cmp table{border-collapse:collapse;font-size:13.5px;min-width:100%}
+.cmp th,.cmp td{padding:6px 9px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.cmp tr:last-child td{border-bottom:0}
+.cmp th{font-weight:600;vertical-align:bottom;white-space:normal;min-width:84px}
+.cmp th:first-child,.cmp td:first-child{text-align:left;position:sticky;left:0;background:var(--panel);font-weight:500;min-width:0}
+.cmp .best{font-weight:700;color:var(--accent)}
 .sl input{grid-column:1/-1;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--bg);font-size:16px}
 .sl .row{grid-column:1/-1}
 .link{border:0;background:none;color:var(--accent);padding:4px 0;font-weight:600;min-height:32px}
@@ -253,7 +260,9 @@ pre{background:var(--soft);border-radius:8px;padding:10px;font-size:12.5px;overf
     <h2>Shortlist</h2>
     <p class="lede">Sites you have pinned. Saved in this browser.</p>
     <div id="slList"></div>
+    <div id="slCmp"></div>
     <div class="row" id="slActions" style="margin-top:12px">
+      <button class="btn primary" id="slCmpBtn" aria-expanded="false">Compare side by side</button>
       <button class="btn" id="cpCsv">Copy CSV</button>
       <button class="btn" id="cpGeo">Copy GeoJSON</button>
       <button class="btn" id="dlCsv" hidden>Download CSV</button>
@@ -387,6 +396,7 @@ const twOf = c => (S.w.D + S.w.C + S.w.G + S.w.P + (c.T == null ? 0 : S.w.T)) ||
 let shortlist = store.get('vh.shortlist.v1', []);
 let cells = new Map(), ranked = [], selected = null, csvRows = [], liveOK = false, dark = false;
 let counts = [], openCnt = [], cntAll = [], cntGrid = new Grid();   // [lat,lng,trucksPerDay,name]: the user's counts, open counts that came with a region, and both together
+let cmpOpen = false;   // Shortlist comparison table shown
 const openCntSrc = [];   // [{region, sources, n}] for the Data tab and the credits
 function rebuildCnt() { cntAll = openCnt.concat(counts); cntGrid = new Grid(); for (const r of cntAll) cntGrid.add(r[0], r[1], r[2]); }
 let tool = 'inspect';
@@ -488,7 +498,7 @@ async function loadRegionsInView() {   // loads a bundled region the first time 
     regionState[r.id] = 'ready';
     let ticks = 0; await computeAsync(() => say(70 + Math.min(28, ++ticks)));
     await nextFrame();
-    const t2 = performance.now(); refreshPoints(); performance.measure('vh-region-layers', {start:t2});
+    refreshPoints();
     renderCoverage(); refreshInspect(); renderShort(); banner();
     toast(`${r.name} loaded. Scores there are ranked within ${r.name}.`, 3500);
   } catch { regionState[r.id] = 'failed'; banner(); toast(`${r.name} could not load. Reload the page to try again.`, 6000); }
@@ -579,7 +589,7 @@ function* computeSteps() {
   }
   if (res !== S.res) return;   // the hexagon size changed while this ran in slices; a newer run has scored it
   cells = new Map(list.map(c => [c.h, c]));
-  performance.mark('vh-binned'); const t1 = performance.now(); rescore(); performance.measure('vh-rescore', {start:t1});
+  performance.mark('vh-binned'); rescore();
 }
 function rescore() {
   const w = S.w;
@@ -588,7 +598,7 @@ function rescore() {
   const n = new Map(); for (const c of ranked) { const k = (n.get(c.reg) || 0) + 1; n.set(c.reg, k); c.rank = k; }   // rank within the region
   for (const c of ranked) { c.of = n.get(c.reg); c.on = S.top >= 100 || c.rank <= Math.max(1, Math.ceil(c.of * S.top / 100)); }
   cellGrid = new Grid(); for (const c of ranked) if (c.on) cellGrid.add(c.lat, c.lng, c);
-  paint();
+  paint(); if (cmpOpen) renderCompare();
 }
 let cellGrid = new Grid();
 
@@ -827,10 +837,34 @@ function togglePin(c, quiet) {
   store.set('vh.shortlist.v1', shortlist); renderShort(); paint(); if (!quiet) toast(i >= 0 ? 'Removed from shortlist' : 'Added to shortlist');
 }
 function renderShort() {
-  $('#slCount').textContent = shortlist.length;
+  $('#slCount').textContent = shortlist.length; renderCompare();
   $('#slActions').hidden = !shortlist.length; $('#dlCsv').hidden = inFrame;
   $('#slList').innerHTML = shortlist.length ? shortlist.map((s, i) => { const now = s.res === S.res && cells.get(s.h); return `<div class="sl" data-i="${i}"><div><b>${esc(s.name)}</b><div class="note num">${s.lat}, ${s.lng} · added ${esc(s.added)}</div></div><div class="num" style="font-size:22px;font-weight:700;text-align:right">${now ? Math.round(now.s) : s.s}</div><input value="${esc(s.note)}" placeholder="Add a note: land owner, access, next step" aria-label="Note"><div class="row"><button class="link" data-go>Show on map</button><button class="link" data-rep>Report</button><button class="link" data-rm style="color:var(--mute)">Remove</button></div></div>`; }).join('') : '<div class="empty">Nothing pinned yet. Inspect a hexagon and choose Add to shortlist, or lasso an area and add its best sites.</div>';
 }
+// side-by-side table of the pinned sites that are scored right now; the best value in each row stands out
+function renderCompare() {
+  const btn = $('#slCmpBtn'); btn.hidden = shortlist.length < 2; btn.setAttribute('aria-expanded', cmpOpen); btn.textContent = cmpOpen ? 'Hide comparison' : 'Compare side by side';
+  const el = $('#slCmp'); if (!cmpOpen || shortlist.length < 2) { el.innerHTML = ''; return; }
+  const live = shortlist.map(s => ({s, c:s.res === S.res && cells.get(s.h)})), on = live.filter(x => x.c), off = live.length - on.length;
+  if (on.length < 2) { el.innerHTML = '<p class="note" style="margin-top:12px">Fewer than two pinned sites are scored right now. Pinned sites need their region loaded and the same hexagon size as when you pinned them.</p>'; return; }
+  const km1 = v => v == null ? '–' : fmt(v, 1) + ' km';
+  const rows = [
+    ['Siting score', c => Math.round(c.s), v => v, 1],   // compare what is shown, so equal-looking values tie
+    ['Rank in region', c => c.rank, (v, c) => '#' + fmt(v) + ' of ' + fmt(c.of), -1],
+    ...FACTORS.map(f => [f.name, c => c[f.k] == null ? null : Math.round(c[f.k] * 100), v => v == null ? '–' : v, 1]),
+    ['Nearest substation', c => c.subKm == null ? null : Math.round(c.subKm * 10) / 10, (v, c) => v == null ? 'none' : fmt(v, 1) + ' km' + (c.subKv ? ' · ' + c.subKv + ' kV' : ''), -1],
+    ['Nearest charger', c => c.chgKm, km1, 0],
+    ['Trucks per day', c => c.trk == null ? null : Math.round(c.trk), v => v == null ? '–' : fmt(v), 1],
+    ['Truck parking', c => c.park, v => fmt(v), 1],
+    ['Rest areas and services', c => c.rest, v => fmt(v), 1],
+    ['Highway in hexagon', c => Math.round(c.road * 10) / 10, v => fmt(v, 1) + ' km', 1]];
+  const body = rows.map(([label, get, show, dir]) => {
+    const vals = on.map(x => get(x.c)), ok = vals.filter(v => v != null), best = dir && ok.length > 1 && new Set(ok).size > 1 ? (dir > 0 ? Math.max(...ok) : Math.min(...ok)) : null;
+    return `<tr><td>${label}</td>${vals.map((v, i) => `<td${v != null && v === best ? ' class="best"' : ''}>${show(v, on[i].c)}</td>`).join('')}</tr>`; }).join('');
+  el.innerHTML = `<div class="cmp"><table><thead><tr><th></th>${on.map(x => `<th>${esc(x.s.name)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>
+    <p class="note">Factor rows are percentiles within each site's region (0 to 100). Highlighted: the best of the compared sites; a nearer charger is neither better nor worse, so it is not marked.${off ? ` ${off} pinned site${off === 1 ? ' is' : 's are'} not scored right now and left out.` : ''}</p>`;
+}
+$('#slCmpBtn').onclick = () => { cmpOpen = !cmpOpen; renderCompare(); };
 $('#slList').addEventListener('click', e => { const row = e.target.closest('.sl'); if (!row) return; const s = shortlist[+row.dataset.i];
   if (e.target.matches('[data-rep]')) { if (S.res !== s.res) { S.res = s.res; save(); renderMix(); compute(); } select(s.h); openReport(s.h); }
   if (e.target.matches('[data-go]')) { if (S.res !== s.res) { S.res = s.res; save(); renderMix(); compute(); } map.flyTo({center:[s.lng, s.lat], zoom:s.res + 4}); select(s.h); }
