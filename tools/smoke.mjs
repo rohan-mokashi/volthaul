@@ -54,8 +54,8 @@ try {
   check(['india', 'europe', 'us'].every(id => ranks.some(r => r.reg === id && r.rank === 1)), 'each region has its own #1 (' + ranks.map(r => `${r.reg}: ${r.of} ranked`).join(', ') + ')');
 
   // open truck counts come with the region data and feed the Truck traffic score there
-  const oc = await reg.page.evaluate(() => ({de: window.__volthaul.ranked.filter(c => c.reg === 'europe' && c.T != null).length, note: document.querySelector('#cntOpen').textContent}));
-  check(oc.de > 500 && /BASt/.test(oc.note), `open truck counts score hexagons in Germany (${oc.de})`);
+  const oc = await reg.page.evaluate(() => ({de: window.__volthaul.ranked.filter(c => c.reg === 'europe' && c.T != null).length, us: window.__volthaul.ranked.filter(c => c.reg === 'us' && c.T != null).length, note: document.querySelector('#cntOpen').textContent}));
+  check(oc.de > 500 && oc.us > 2000 && /BASt/.test(oc.note) && /FHWA/.test(oc.note), `open truck counts score hexagons in Germany (${oc.de}) and the US (${oc.us})`);
 
   // pinned sites compare side by side, and the table follows weight changes
   const cmp = await reg.page.evaluate(async () => {
