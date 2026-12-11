@@ -1,0 +1,72 @@
+// Smoke test: the app loads, scores hexagons, opens a shared link and its site report, loads the Europe and US
+// regions when the map moves there (ranked separately from India), with no script errors.
+// node tools/smoke.mjs            (serves the folder itself)
+// node tools/smoke.mjs <url>      (tests a deployed copy instead)
+import {serve, launch, openApp, scoredCount, settle} from './browser.mjs';
+
+const base = process.argv[2] || await serve(5174);
+const browser = await launch();
+let failed = 0;
+const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failed++; };
+try {
+  const {page, errors} = await openApp(browser, base);
+  const n = await scoredCount(page);
+  check(n > 1000, `India loads and scores hexagons (${n})`);
+
+  // made-up traffic counts feed the Truck traffic factor
+  await page.click('[data-tab=data]');
+  await page.click('#cntSample');
+  await settle(page, 1500);
+  const cnt = await page.$eval('#cntInfo', el => el.textContent);
+  check(/count points/.test(cnt), 'made-up traffic counts load');
+
+  await page.close();
+
+  // a shared scenario link: weights, filter, size and site come back, and &report opens the report
+  const site = '8560960bfffffff';
+  const shared = await openApp(browser, `${base}#at-2147-7904-z70&mix=10-6-2-2-8&top=15&hex=5&site=${site}&report`, {settings: null});
+  await shared.page.waitForFunction(() => document.querySelector('#report h1'), {timeout: 30000}).catch(() => {});
+  const st = await shared.page.evaluate(() => ({
+    preset: document.querySelector('#presets [aria-pressed=true]')?.textContent,
+    top: document.querySelector('#tops [aria-pressed=true]')?.textContent,
+    report: document.querySelector('#report.on h1')?.textContent || '',
+    img: !!document.querySelector('#report img.rp-map'),
+  }));
+  check(st.preset === 'Demand first' && st.top === 'Top 15%', `shared link restores the scenario (${st.preset}, ${st.top})`);
+  check(st.report.length > 0, `shared link opens the site report (${st.report})`);
+  check(st.img, 'site report has a map picture');
+
+  await shared.page.close();
+
+  // regions: open in India, then move to Europe and the US; each loads once and keeps its own ranking
+  const reg = await openApp(browser, base);
+  const status = () => reg.page.evaluate(() => ({cov: document.querySelector('#coverage').textContent, n: +(/Scored hexagons right now: ([\d,]+)/.exec(document.querySelector('#coverage').textContent) || [0, '0'])[1].replace(/,/g, '')}));
+  const before = (await status()).n;
+  await reg.page.click('[data-tab=data]');
+  for (const [name, id] of [['Europe', 'europe'], ['United States', 'us']]) {
+    await reg.page.click(`#coverage [data-goreg=${id}]`);   // the Data tab's "loads when you move the map there" buttons
+    await reg.page.waitForFunction(name => new RegExp(name + ' \\(built').test(document.querySelector('#coverage').textContent), {timeout: 90000}, name).catch(() => {});
+    const s = await status();
+    check(s.cov.includes(name + ' (built') && s.n > before, `${name} loads when the map moves there (${s.n} hexagons scored in all)`);
+  }
+  // the best hexagon of each region is #1 there
+  const ranks = await reg.page.evaluate(() => { const firsts = {}; for (const c of window.__volthaul.ranked) if (!firsts[c.reg]) firsts[c.reg] = {reg: c.reg, rank: c.rank, of: c.of}; return Object.values(firsts); });
+  check(['india', 'europe', 'us'].every(id => ranks.some(r => r.reg === id && r.rank === 1)), 'each region has its own #1 (' + ranks.map(r => `${r.reg}: ${r.of} ranked`).join(', ') + ')');
+
+  // switching light/dark rebuilds the map style; Volthaul's own layers, region roads included, must come back
+  const themed = await reg.page.evaluate(async () => {
+    const m = window.__volthaul.map, t0 = performance.now();
+    document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    await new Promise(r => setTimeout(r, 300));
+    await new Promise(r => { const iv = setInterval(() => { if ((m.getLayer('hex') && m.getLayer('corr-europe')) || performance.now() - t0 > 30000) { clearInterval(iv); r(); } }, 200); });
+    return !!(m.getLayer('hex') && m.getLayer('corr-europe') && m.getLayer('corr-us'));
+  });
+  check(themed, 'switching light/dark keeps the score and highway layers');
+  await reg.page.close();
+
+  const all = [...errors, ...shared.errors, ...reg.errors];
+  check(!all.length, 'no script errors' + (all.length ? ': ' + all.join(' | ') : ''));
+} catch (e) { check(false, e.message); }
+await browser.close();
+console.log(failed ? `${failed} check(s) failed` : 'all checks passed');
+process.exit(failed ? 1 : 0);

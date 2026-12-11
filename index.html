@@ -5,6 +5,17 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Volthaul</title>
 <meta name="claude:search" content="Volthaul is a map tool for choosing where to build charging hubs for battery-electric heavy trucks. You tune a weighted score from open data (truck stops, highway corridors, grid substations, gaps between existing chargers), click hexagons to see why they score well, lasso areas, plan charging stops along highway routes by truck range, load your own charger and GPS stop lists, and export a shortlist. It looks like a road atlas with a heat-coloured hexagon grid, similar to GIS site-suitability or EV charger planning tools.">
+<meta name="description" content="Find sites for electric truck charging hubs. Volthaul scores highway hexagons across India, Europe and the United States from open data. Tune the weights, plan routes and print a one-page report for any site.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Volthaul">
+<meta property="og:title" content="Volthaul: where should electric trucks charge?">
+<meta property="og:description" content="Score highway sites for truck charging hubs from open data, tune the weights, and print a report for any site. India, Europe and the United States.">
+<meta property="og:url" content="https://volthaul.vercel.app/">
+<meta property="og:image" content="https://volthaul.vercel.app/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Volthaul map of India with highway hexagons coloured by siting score">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap">
@@ -286,7 +297,7 @@ pre{background:var(--soft);border-radius:8px;padding:10px;font-size:12.5px;overf
     <p class="note">Where no count lies within 30 km, Truck traffic is left out of that hexagon and the other weights share its score.</p>
     <p class="note">The score is the weighted average × 100. Open-data demand is a proxy: fuel stations count 1, rest areas 3, truck parking 4. Your own CSV replaces or blends with it, measured in truck-hours.</p>
     <h3>Sources and licences</h3>
-    <p class="note">Map points and the India highway network: © OpenStreetMap contributors, ODbL 1.0 (openstreetmap.org/copyright). Basemap and cities: Natural Earth, public domain. Routing runs in your browser on that highway network. Live basemap tiles, where available: OpenFreeMap, built from OpenStreetMap. Hexagon grid: H3 (Apache 2.0). Map engine: MapLibre GL JS (BSD-3-Clause).</p>
+    <p class="note">Map points and the highway networks for India, Europe and the United States: © OpenStreetMap contributors, ODbL 1.0 (openstreetmap.org/copyright). Basemap and cities: Natural Earth, public domain. Routing runs in your browser on that highway network. Live basemap tiles, where available: OpenFreeMap, built from OpenStreetMap. Hexagon grid: H3 (Apache 2.0). Map engine: MapLibre GL JS (BSD-3-Clause).</p>
   </section>
 </aside>
 
@@ -311,7 +322,7 @@ pre{background:var(--soft);border-radius:8px;padding:10px;font-size:12.5px;overf
 {
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fmt = (n, d = 0) => Number(n).toLocaleString('en-IN', {maximumFractionDigits: d, minimumFractionDigits: d});
+const fmt = (n, d = 0) => Number(n).toLocaleString(undefined, {maximumFractionDigits: d, minimumFractionDigits: d});
 const store = {get(k, d){try{const v = localStorage.getItem(k); return v ? JSON.parse(v) : d}catch{return d}}, set(k, v){try{localStorage.setItem(k, JSON.stringify(v))}catch{}}};
 let inFrame = true; try { inFrame = window.self !== window.top } catch {}
 
@@ -320,6 +331,16 @@ let BASE = {countries:{type:'FeatureCollection', features:[]}, states:{type:'Fea
 const CITIES = window.VH_PLACES || [];
 const loadScript = src => new Promise((ok, no) => { const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = no; document.head.append(el); });
 const PTS0 = window.VH_POINTS || {region:'', built:'', rows:[]};
+// Bundled regions. India ships with the page; the others load the first time the map centre moves into them.
+// Scores are ranked within each region, so one region's dense network does not push another's sites down.
+const REGIONS = [
+  {id:'india', name:'India', box:[60, 5, 98, 38]},
+  {id:'europe', name:'Europe', box:[-12, 34, 45, 72], src:'data/region-europe.js', at:[10, 50, 4]},
+  {id:'us', name:'United States', box:[-126, 24, -66, 50], src:'data/region-us.js', at:[-96, 38, 3.6]}];
+const regionOf = (lat, lng) => { for (const r of REGIONS) if (lng >= r.box[0] && lng <= r.box[2] && lat >= r.box[1] && lat <= r.box[3]) return r.id; return 'other'; };
+const regionName = id => (REGIONS.find(r => r.id === id) || {name:'scanned areas'}).name;
+const loadedRegions = PTS0.region ? [{name:PTS0.region, built:PTS0.built}] : [];
+const regionState = {};   // id -> 'loading' | 'ready' | 'failed'
 
 // ---------- geometry helpers ----------
 const R = 6371, rad = d => d * Math.PI / 180;
@@ -363,7 +384,7 @@ if (sharedSite) S.res = h3.getResolution(sharedSite);
 const save = () => { store.set('vh.settings.v1', S); writeHash(); };
 const twOf = c => (S.w.D + S.w.C + S.w.G + S.w.P + (c.T == null ? 0 : S.w.T)) || 1;   // Truck traffic only counts where a count is near
 let shortlist = store.get('vh.shortlist.v1', []);
-let cells = new Map(), ranked = [], thr = 0, selected = null, csvRows = [], liveOK = false, dark = false;
+let cells = new Map(), ranked = [], selected = null, csvRows = [], liveOK = false, dark = false;
 let counts = [], cntGrid = new Grid();   // [lat,lng,trucksPerDay,name]
 let tool = 'inspect';
 
@@ -371,7 +392,7 @@ let tool = 'inspect';
 const pts = [];                 // [lat,lng,kind,extra]  kind 0 fuel 1 rest 2 hgv parking 3 charger 4 substation
 const seen = new Set();
 const subGrid = new Grid(), chgGrid = new Grid();
-function addPoint(lat, lng, kind, extra = 0) { const k = kind + ':' + lat.toFixed(4) + ':' + lng.toFixed(4); if (seen.has(k)) return false; seen.add(k); pts.push([lat, lng, kind, extra]); if (kind === 4) subGrid.add(lat, lng, extra); if (kind === 3) chgGrid.add(lat, lng, extra); return true; }
+function addPoint(lat, lng, kind, extra = 0) { const k = kind + ':' + Math.round(lat * 1e4) + ':' + Math.round(lng * 1e4); if (seen.has(k)) return false; seen.add(k); pts.push([lat, lng, kind, extra]); if (kind === 4) subGrid.add(lat, lng, extra); if (kind === 3) chgGrid.add(lat, lng, extra); return true; }
 PTS0.rows.forEach(r => addPoint(r[0], r[1], r[2], r[3]));
 const roadLines = [];          // {coords:[[lng,lat]...], w, scan, bundled}
 const roadSamples = [];        // [lat,lng,weightedKm] for scanned roads; bundled roads are counted per hexagon instead
@@ -379,21 +400,45 @@ function sampleLine(coords, w, fn) { for (let i = 1; i < coords.length; i++) { c
 function addRoad(coords, w, scan, bundled) { roadLines.push({coords, w, scan, bundled}); graph = null; if (w && !bundled) sampleLine(coords, w, (lat, lng, x) => roadSamples.push([lat, lng, x])); }
 let graph = null;
 let dataReady = false;
-let bundleBinsPacked = null; const bundleBins = {};   // bundled highway km per hexagon, by resolution
-function ingestRoads() {   // bundled OpenStreetMap highways: [cls, lat0, lng0, dLat, dLng, ...] in 1e-4 degrees
-  const pack = window.VH_ROADS; if (!pack) return; window.VH_ROADS = null; bundleBinsPacked = pack.bins || null;
-  for (const l of pack.lines) { const c = []; let la = 0, ln = 0; for (let i = 1; i < l.length; i += 2) { la += l[i]; ln += l[i+1]; c.push([ln / 1e4, la / 1e4]); } addRoad(c, l[0] === 1 ? 1 : l[0] === 2 ? .8 : 0, false, true); }
+const packs = [];   // bundled highway networks, one per region: {bins, cache:{res: Map}}
+function ingestRoads(pack = window.VH_ROADS, region = '') {   // bundled OpenStreetMap highways: [cls, lat0, lng0, dLat, dLng, ...] in 1e-4 degrees
+  if (!pack) return; if (pack === window.VH_ROADS) window.VH_ROADS = null;
+  const p = {bins:pack.bins || null, cache:{}, region}; packs.push(p);
+  for (const l of pack.lines) { const c = []; let la = 0, ln = 0; for (let i = 1; i < l.length; i += 2) { la += l[i]; ln += l[i+1]; c.push([ln / 1e4, la / 1e4]); } addRoad(c, l[0] === 1 ? 1 : l[0] === 2 ? .8 : 0, false, p); }
 }
 // Highway km per hexagon for the bundled network. The default size comes pre-counted with the data (tools/bin-roads.mjs);
 // other sizes are counted here the first time they are picked, which takes a few seconds on a phone.
-function roadBins(res) {
-  if (bundleBins[res]) return bundleBins[res];
-  const m = new Map(), b = bundleBinsPacked;
+function packBins(p, res) {
+  if (p.cache[res]) return p.cache[res];
+  const m = new Map(), b = p.bins;
   if (b && b.res === res) { const tail = 'f'.repeat(b.tail), len = 15 - b.tail; let v = 0; for (let i = 0; i < b.cells.length; i += 2) { v += b.cells[i]; m.set(v.toString(16).padStart(len, '0') + tail, b.cells[i+1] / 10); } }
-  else for (const r of roadLines) if (r.bundled && r.w) sampleLine(r.coords, r.w, (lat, lng, x) => { const h = h3.latLngToCell(lat, lng, res); m.set(h, (m.get(h) || 0) + x); });
-  return bundleBins[res] = m;
+  else for (const r of roadLines) if (r.bundled === p && r.w) sampleLine(r.coords, r.w, (lat, lng, x) => { const h = h3.latLngToCell(lat, lng, res); m.set(h, (m.get(h) || 0) + x); });
+  return p.cache[res] = m;
 }
-const needsCount = res => dataReady && !bundleBins[res] && !(bundleBinsPacked && bundleBinsPacked.res === res);
+function roadBins(res) { if (packs.length === 1) return packBins(packs[0], res); const m = new Map(); for (const p of packs) for (const [h, v] of packBins(p, res)) m.set(h, (m.get(h) || 0) + v); return m; }
+const needsCount = res => dataReady && packs.some(p => !p.cache[res] && !(p.bins && p.bins.res === res));
+async function loadRegionsInView() {   // loads a bundled region the first time the map centre is inside it
+  if (!map || !dataReady) return;
+  const c = map.getCenter(), r = REGIONS.find(r => r.src && !regionState[r.id] && regionOf(c.lat, c.lng) === r.id);
+  if (!r) return;
+  regionState[r.id] = 'loading'; toast(`Loading ${r.name}: highways, truck stops and substations…`, 0); banner();
+  try {
+    await loadScript(r.src); const d = window.VH_REGION; window.VH_REGION = null;
+    if (!d || d.id !== r.id) throw new Error('unexpected region file');
+    { // packed points: pcells [dId, count, ...] and pts [dLat, dLng, kind, extra, ...] in the same order
+      const p = d.pts, pc = d.pcells, tail = 'f'.repeat(d.ptail), len = 15 - d.ptail, cache = ptCells[d.pres], aligned = cache && cache.length === pts.length;
+      let la = 0, ln = 0, v = 0, i = 0;
+      for (let g = 0; g < pc.length; g += 2) { v += pc[g]; const h = v.toString(16).padStart(len, '0') + tail;
+        for (let n = 0; n < pc[g+1]; n++, i += 4) { la += p[i]; ln += p[i+1]; if (addPoint(la / 1e4, ln / 1e4, p[i+2], p[i+3]) && aligned) cache.push(h); } }
+    }
+    ingestRoads(d.roads, r.id); loadedRegions.push({name:r.name, built:d.built, note:d.note});
+    regionState[r.id] = 'ready';
+    const slow = needsCount(S.res); if (slow) toast(`Counting highway km in ${r.name} for this hexagon size…`, 0);
+    await new Promise(ok => setTimeout(ok, 30));
+    refreshPoints(); compute(); renderCoverage(); refreshInspect(); renderShort(); banner();
+    toast(`${r.name} loaded. Scores there are ranked within ${r.name}.`, 3500);
+  } catch { regionState[r.id] = 'failed'; banner(); toast(`${r.name} could not load. Reload the page to try again.`, 6000); }
+}
 const ptCells = {};   // hexagon id of each map point, by resolution (points are only ever appended)
 
 // ---------- road graph and routing (A* over the highway polylines) ----------
@@ -463,22 +508,25 @@ function compute() {
     const g = chgGrid.near(lat, lng, 8); c.chgKm = g ? g.d : null;
     c.P = hasChg ? (g ? 1 - Math.exp(-g.d / 40) : 1) : 1;
     c.trk = null; c.trkN = 0; c.trkKm = null;
+    c.reg = regionOf(lat, lng);
     if (counts.length) { const near = cntGrid.within(lat, lng, 30); if (near.length) { let sw = 0, sv = 0, dmin = Infinity; for (const p of near) { const d = km(lat, lng, p[0], p[1]), q = 1 / Math.max(1, d) ** 2; dmin = Math.min(dmin, d); sw += q; sv += p[2] * q; } c.trk = sv / sw; c.trkN = near.length; c.trkKm = dmin; } }
   }
-  const rT = pctRank(list.filter(c => c.trk != null).map(c => c.trk));
-  for (const c of list) c.T = c.trk == null ? null : rT(c.trk);
-  const rP = pctRank(list.map(c => c.proxy)), rC = pctRank(list.map(c => c.road)), rU = pctRank(list.map(c => c.csv));
-  const useCsv = csvRows.length && S.src !== 'proxy';
-  for (const c of list) { const p = rP(c.proxy), u = rU(c.csv); c.D = !useCsv ? p : S.src === 'csv' ? u : (p + u) / 2; c.C = rC(c.road); }
+  const useCsv = csvRows.length && S.src !== 'proxy', groups = new Map();
+  for (const c of list) (groups.get(c.reg) || groups.set(c.reg, []).get(c.reg)).push(c);
+  for (const g of groups.values()) {   // percentiles within each region
+    const rP = pctRank(g.map(c => c.proxy)), rC = pctRank(g.map(c => c.road)), rU = pctRank(g.map(c => c.csv)), rT = pctRank(g.filter(c => c.trk != null).map(c => c.trk));
+    for (const c of g) { const p = rP(c.proxy), u = rU(c.csv); c.D = !useCsv ? p : S.src === 'csv' ? u : (p + u) / 2; c.C = rC(c.road); c.T = c.trk == null ? null : rT(c.trk); }
+  }
   cells = new Map(list.map(c => [c.h, c]));
   performance.mark('vh-binned'); rescore();
 }
 function rescore() {
   const w = S.w;
   for (const c of cells.values()) c.s = 100 * (w.D*c.D + w.C*c.C + w.G*c.G + w.P*c.P + (c.T == null ? 0 : w.T*c.T)) / twOf(c);
-  ranked = [...cells.values()].sort((a, b) => b.s - a.s); ranked.forEach((c, i) => c.rank = i + 1);
-  thr = S.top >= 100 || !ranked.length ? -1 : ranked[Math.max(0, Math.ceil(ranked.length * S.top / 100) - 1)].s;
-  cellGrid = new Grid(); for (const c of ranked) if (c.s >= thr) cellGrid.add(c.lat, c.lng, c);
+  ranked = [...cells.values()].sort((a, b) => b.s - a.s);
+  const n = new Map(); for (const c of ranked) { const k = (n.get(c.reg) || 0) + 1; n.set(c.reg, k); c.rank = k; }   // rank within the region
+  for (const c of ranked) { c.of = n.get(c.reg); c.on = S.top >= 100 || c.rank <= Math.max(1, Math.ceil(c.of * S.top / 100)); }
+  cellGrid = new Grid(); for (const c of ranked) if (c.on) cellGrid.add(c.lat, c.lng, c);
   paint();
 }
 let cellGrid = new Grid();
@@ -539,12 +587,12 @@ function buildReport(c, img) {
     G: c.subKm == null ? 'No substation found within reach' : `${fmt(c.subKm, 1)} km to a ${c.subKv ? c.subKv + ' kV substation' : 'substation of unknown voltage'}`,
     P: c.chgKm == null ? 'No public charger found' : `${fmt(c.chgKm, 1)} km to the nearest public charger`,
     T: c.trk != null ? `about ${fmt(c.trk)} trucks/day from ${c.trkN} count${c.trkN === 1 ? '' : 's'} within 30 km` : counts.length ? 'No traffic count within 30 km, so left out' : 'No traffic counts loaded, so left out'};
-  const resName = {4:'Regional', 5:'District', 6:'Town'}[S.res], topPct = Math.max(1, Math.ceil(100 * c.rank / ranked.length));
+  const resName = {4:'Regional', 5:'District', 6:'Town'}[S.res], topPct = Math.max(1, Math.ceil(100 * c.rank / c.of));
   const link = shareUrl();
   el.innerHTML = `<div class="bar-r"><span class="note" style="margin-right:auto">${inFrame ? 'Printing may be blocked in this preview. <a href="' + esc(link) + '&report" target="_blank" rel="noopener">Open on the public site</a> to print.' : 'Your browser can save this page as a PDF.'}</span><button class="btn" id="rpLink">Copy link</button><button class="btn primary" id="rpPrint">Print or save as PDF</button><button class="btn" id="rpClose">Close</button></div>
   <article class="sheet rp">
    <div class="rp-head"><div><div class="rp-kicker">Volthaul site report · truck charging hub</div><h1>${esc(nearestCity(c.lat, c.lng))}</h1><div class="note num">${c.lat.toFixed(4)}, ${c.lng.toFixed(4)} · ${resName} hexagon, about ${fmt(h3.cellArea(c.h, 'km2'))} km² · ${c.h}</div><div class="note">Prepared ${esc(date)}</div></div>
-    <div style="text-align:right"><div class="note">Siting score</div><div class="big num">${Math.round(c.s)}</div><div class="note num">#${fmt(c.rank)} of ${fmt(ranked.length)} scored · top ${topPct}%</div></div></div>
+    <div style="text-align:right"><div class="note">Siting score</div><div class="big num">${Math.round(c.s)}</div><div class="note num">#${fmt(c.rank)} of ${fmt(c.of)} scored in ${esc(regionName(c.reg))} · top ${topPct}%</div></div></div>
    <div class="rp-grid">
     <div>${img ? `<img class="rp-map" src="${img}" alt="Map of the site and its surroundings">` : '<div class="rp-map">Map image not available</div>'}
      <p class="note" style="margin-top:4px">Outlined hexagon is the site. Colours show the siting score of neighbouring hexagons.</p></div>
@@ -552,7 +600,7 @@ function buildReport(c, img) {
      <table><thead><tr><th>Factor</th><th>Here</th><th class="n">Score</th><th class="n">Weight</th></tr></thead><tbody>
      ${FACTORS.map(f => `<tr><td><b>${f.name}</b></td><td>${esc(what[f.k])}</td><td class="n num">${c[f.k] == null ? '–' : Math.round(c[f.k] * 100)}</td><td class="n num">${c[f.k] == null ? '–' : w[f.k]}</td></tr>`).join('')}
      </tbody></table>
-     <p class="note" style="margin-top:6px">Score = weighted average × 100. Factors other than grid reach and service gap are percentiles against the other scored hexagons.</p></div>
+     <p class="note" style="margin-top:6px">Score = weighted average × 100. Factors other than grid reach and service gap are percentiles against the other scored hexagons in ${esc(regionName(c.reg))}.</p></div>
    </div>
    <div class="rp-grid">
     <div><h3>Nearby</h3><table><tbody>
@@ -584,20 +632,20 @@ const empty = () => ({type:'FeatureCollection', features:[]});
 const RAMP = ['interpolate',['linear'],['get','s'],0,'#fff1a8',25,'#ffc066',45,'#f5803e',62,'#df4a3b',80,'#a3184f',100,'#5b0b47'];
 
 function pointsFC(kinds) { return {type:'FeatureCollection', features:pts.filter(p => kinds.includes(p[2])).map(p => ({type:'Feature', properties:{k:p[2], x:p[3]}, geometry:{type:'Point', coordinates:[p[1], p[0]]}}))}; }
-function roadsFC() {   // group into a few hundred MultiLineStrings (by class and 2-degree cell) so the map engine stays fast
-  const g = new Map(); for (const r of roadLines) { if (!r.w) continue; const c = r.coords[0], k = r.w + ':' + Math.floor(c[0] / 2) + ':' + Math.floor(c[1] / 2); (g.get(k) || g.set(k, {w:r.w, lines:[]}).get(k)).lines.push(r.coords); }
+function roadsFC(region = '') {   // group into a few hundred MultiLineStrings (by class and 2-degree cell) so the map engine stays fast
+  const g = new Map(); for (const r of roadLines) { if (!r.w || (r.bundled && r.bundled.region || '') !== region) continue; const c = r.coords[0], k = r.w + ':' + Math.floor(c[0] / 2) + ':' + Math.floor(c[1] / 2); (g.get(k) || g.set(k, {w:r.w, lines:[]}).get(k)).lines.push(r.coords); }
   return {type:'FeatureCollection', features:[...g.values()].map(x => ({type:'Feature', properties:{w:x.w}, geometry:{type:'MultiLineString', coordinates:x.lines}}))}; }
 
 function addOverlay() {
   if (map.getSource('vh-hex')) return;
   map.addSource('vh-hex', {type:'geojson', data:HEX});
-  map.addSource('vh-corr', {type:'geojson', data:roadsFC(), tolerance:1.2, maxzoom:10});
-  map.addSource('vh-pts', {type:'geojson', data:pointsFC([0,1,2,3,4])});
+  map.addSource('vh-corr', {type:'geojson', data:roadsFC(), tolerance:1.2, maxzoom:10}); roadsSent = roadLines.length;
+  map.addSource('vh-pts', {type:'geojson', data:pointsFC(ptSent = shownKinds())});
   map.addSource('vh-csv', {type:'geojson', data:empty()});
   map.addSource('vh-cnt', {type:'geojson', data:empty()});
   map.addSource('vh-draw', {type:'geojson', data:empty()});
   const ink = css('--ink'), panel = css('--panel');
-  map.addLayer({id:'corr', type:'line', source:'vh-corr', layout:{'line-cap':'round','line-join':'round'}, paint:{'line-color':dark ? '#b49a6c' : '#8c7a5b', 'line-opacity':.5, 'line-width':['interpolate',['linear'],['zoom'],3,['*',.5,['get','w']],7,['*',1.4,['get','w']],10,['*',3,['get','w']]]}});
+  map.addLayer(corrLayer('corr', 'vh-corr'));
   map.addLayer({id:'hex', type:'fill', source:'vh-hex', filter:['>=',['get','s'],-1], paint:{'fill-color':RAMP, 'fill-opacity':['interpolate',['linear'],['zoom'],3,.82,9,.55]}});
   map.addLayer({id:'hex-edge', type:'line', source:'vh-hex', minzoom:6.5, filter:['>=',['get','s'],-1], paint:{'line-color':panel, 'line-width':.6, 'line-opacity':.7}});
   map.addLayer({id:'hex-short', type:'line', source:'vh-hex', filter:['in',['get','h'],['literal',[]]], paint:{'line-color':css('--accent'), 'line-width':2.5, 'line-dasharray':[2,1]}});
@@ -610,18 +658,31 @@ function addOverlay() {
   map.addLayer({id:'draw-case', type:'line', source:'vh-draw', filter:['!=',['geometry-type'],'Point'], layout:{'line-join':'round', 'line-cap':'round'}, paint:{'line-color':panel, 'line-width':6, 'line-opacity':.85}});
   map.addLayer({id:'draw-line', type:'line', source:'vh-draw', layout:{'line-join':'round'}, paint:{'line-color':css('--accent'), 'line-width':3, 'line-dasharray':[2,1.2]}});
   map.addLayer({id:'draw-pt', type:'circle', source:'vh-draw', filter:['==',['geometry-type'],'Point'], paint:{'circle-color':panel, 'circle-radius':5, 'circle-stroke-color':css('--accent'), 'circle-stroke-width':2.5}});
+  for (const p of packs) if (p.region) addRegionRoads(p.region);   // after a theme change rebuilds the map style
   paint(); applyLayers(); refreshCsv(); refreshCnt(); drawTool();
 }
+const outlines = new Map();   // hexagon outlines, kept across rescoring
 function paint() {
   if (!map || !map.getSource('vh-hex')) return;
-  HEX.features = ranked.map(c => { if (c.b === undefined) { const b = h3.cellToBoundary(c.h, true); c.b = Math.max(...b.map(p => p[0])) - Math.min(...b.map(p => p[0])) > 180 ? null : b; } return c.b && {type:'Feature', properties:{h:c.h, s:Math.round(c.s*10)/10}, geometry:{type:'Polygon', coordinates:[c.b]}}; }).filter(Boolean);
+  HEX.features = ranked.map(c => { if (c.b === undefined) { c.b = outlines.get(c.h); if (c.b === undefined) { const b = h3.cellToBoundary(c.h, true); c.b = Math.max(...b.map(p => p[0])) - Math.min(...b.map(p => p[0])) > 180 ? null : b; outlines.set(c.h, c.b); } } return c.b && {type:'Feature', properties:{h:c.h, s:Math.round(c.s*10)/10, on:c.on ? 1 : 0}, geometry:{type:'Polygon', coordinates:[c.b]}}; }).filter(Boolean);
   map.getSource('vh-hex').setData(HEX);
-  map.setFilter('hex', ['>=',['get','s'],thr]); map.setFilter('hex-edge', ['>=',['get','s'],thr]);
+  map.setFilter('hex', ['==',['get','on'],1]); map.setFilter('hex-edge', ['==',['get','on'],1]);
   map.setFilter('hex-short', ['in',['get','h'],['literal',shortlist.map(s => s.h)]]);
   map.setFilter('hex-sel', ['==',['get','h'], selected || '']);
 }
-function applyLayers() { if (!map || !map.getLayer('hex')) return; for (const [k] of LAYERS) { const v = S.layers[k] ? 'visible' : 'none'; map.setLayoutProperty(k, 'visibility', v); if (k === 'hex') { map.setLayoutProperty('hex-edge', 'visibility', v); } } }
-function refreshPoints() { map && map.getSource('vh-pts') && map.getSource('vh-pts').setData(pointsFC([0,1,2,3,4])); map && map.getSource('vh-corr') && map.getSource('vh-corr').setData(roadsFC()); }
+function applyLayers() { if (!map || !map.getLayer('hex')) return; if (shownKinds().join() !== ptSent.join()) refreshPoints(); for (const [k] of LAYERS) { const v = S.layers[k] ? 'visible' : 'none'; map.setLayoutProperty(k, 'visibility', v); if (k === 'hex') { map.setLayoutProperty('hex-edge', 'visibility', v); } if (k === 'corr') for (const p of packs) if (p.region && map.getLayer('corr-' + p.region)) map.setLayoutProperty('corr-' + p.region, 'visibility', v); } }
+// Only point kinds whose layer is switched on go to the map: with Europe and the US loaded there are over 400,000 points.
+const PT_LAYERS = {fuel:[0], stops:[1,2], chg:[3], sub:[4]};
+let ptSent = [], roadsSent = -1;
+const shownKinds = () => Object.entries(PT_LAYERS).filter(([k]) => S.layers[k]).flatMap(([, v]) => v);
+function refreshPoints() {
+  if (!map || !map.getSource('vh-pts')) return;
+  map.getSource('vh-pts').setData(pointsFC(ptSent = shownKinds()));
+  if (roadsSent !== roadLines.length) { roadsSent = roadLines.length; map.getSource('vh-corr').setData(roadsFC()); }   // India and scanned roads
+  for (const p of packs) if (p.region && !map.getSource('vh-corr-' + p.region)) addRegionRoads(p.region);
+}
+function corrLayer(id, source) { return {id, type:'line', source, layout:{'line-cap':'round','line-join':'round', visibility:S.layers.corr ? 'visible' : 'none'}, paint:{'line-color':dark ? '#b49a6c' : '#8c7a5b', 'line-opacity':.5, 'line-width':['interpolate',['linear'],['zoom'],3,['*',.5,['get','w']],7,['*',1.4,['get','w']],10,['*',3,['get','w']]]}}; }
+function addRegionRoads(id) { map.addSource('vh-corr-' + id, {type:'geojson', data:roadsFC(id), tolerance:1.2, maxzoom:10}); map.addLayer(corrLayer('corr-' + id, 'vh-corr-' + id), 'hex'); }
 function refreshCnt() { map && map.getSource('vh-cnt') && map.getSource('vh-cnt').setData({type:'FeatureCollection', features:counts.map(r => ({type:'Feature', properties:{v:r[2]}, geometry:{type:'Point', coordinates:[r[1], r[0]]}}))}); }
 function refreshCsv() { map && map.getSource('vh-csv') && map.getSource('vh-csv').setData({type:'FeatureCollection', features:csvRows.slice(0, 60000).map(r => ({type:'Feature', properties:{}, geometry:{type:'Point', coordinates:[r[1], r[0]]}}))}); }
 
@@ -675,7 +736,7 @@ function refreshInspect() {
   if (!c) { el.innerHTML = '<h2>Inspect</h2><div class="empty">No highway or truck stop data falls in this hexagon, so it is not scored.</div>'; return; }
   const w = S.w, tw = twOf(c), pinned = shortlist.some(s => s.h === c.h);
   el.innerHTML = `<h2>${esc(nearestCity(c.lat, c.lng))}</h2><p class="note num">${c.lat.toFixed(4)}, ${c.lng.toFixed(4)}</p>
-   <div class="card"><div class="row" style="justify-content:space-between;align-items:flex-end"><div><div class="note">Siting score</div><div class="big num">${Math.round(c.s)}</div></div><div style="text-align:right"><div class="note">Rank</div><div class="num" style="font-size:22px;font-weight:700">#${fmt(c.rank)} <span class="note">of ${fmt(ranked.length)}</span></div><div class="note">${c.s >= thr ? 'Shown with the current filter' : 'Below the current filter'}</div></div></div>
+   <div class="card"><div class="row" style="justify-content:space-between;align-items:flex-end"><div><div class="note">Siting score</div><div class="big num">${Math.round(c.s)}</div></div><div style="text-align:right"><div class="note">Rank</div><div class="num" style="font-size:22px;font-weight:700">#${fmt(c.rank)} <span class="note">of ${fmt(c.of)} in ${esc(regionName(c.reg))}</span></div><div class="note">${c.on ? 'Shown with the current filter' : 'Below the current filter'}</div></div></div>
    <div class="bars">${FACTORS.map(f => `<div class="bar"><span>${f.name}</span><i><b style="width:${((c[f.k] || 0)*100).toFixed(1)}%"></b></i><span class="num">${c[f.k] == null ? '–' : Math.round(c[f.k]*100)}</span></div>`).join('')}</div>
    <p class="note">Weighted contribution: ${FACTORS.filter(f => c[f.k] != null).map(f => `${f.name.split(' ')[1]} ${Math.round(100*w[f.k]*c[f.k]/tw)}`).join(' · ')}</p></div>
    <div class="row" style="margin:12px 0"><button class="btn primary" id="pinBtn">${pinned ? 'Remove from shortlist' : 'Add to shortlist'}</button><button class="btn" id="zoomBtn">Zoom here</button><button class="btn" id="repBtn">Site report</button><button class="btn" id="linkBtn">Copy link</button></div>
@@ -722,12 +783,15 @@ $('#mClose').onclick = () => $('#modal').classList.remove('on');
 // ---------- data tab: coverage, live scan, CSV ----------
 function renderCoverage() {
   const n = [0,0,0,0,0]; pts.forEach(p => n[p[2]]++);
-  $('#coverage').innerHTML = `<p class="lede">${PTS0.region ? `Bundled extract for ${esc(PTS0.region)}, built ${esc(PTS0.built)}.` : 'No bundled extract loaded.'} Scored hexagons right now: <b class="num">${fmt(cells.size)}</b>.</p>
-   <dl><dt>Fuel stations</dt><dd class="num">${fmt(n[0])}</dd><dt>Rest areas and services</dt><dd class="num">${fmt(n[1])}</dd><dt>Truck parking</dt><dd class="num">${fmt(n[2])}</dd><dt>Public chargers</dt><dd class="num">${fmt(n[3])}</dd><dt>Substations</dt><dd class="num">${fmt(n[4])}</dd><dt>Highway segments</dt><dd class="num">${fmt(roadLines.length)}</dd></dl>
+  const waiting = REGIONS.filter(r => r.src && regionState[r.id] !== 'ready');
+  $('#coverage').innerHTML = `<p class="lede">${loadedRegions.length ? 'Bundled data: ' + loadedRegions.map(r => `${esc(r.name)} (built ${esc(r.built)})`).join(', ') + '.' : 'No bundled data loaded.'} Scored hexagons right now: <b class="num">${fmt(cells.size)}</b>.</p>
+   ${waiting.length ? `<p class="note">${waiting.map(r => `<button class="link" data-goreg="${r.id}">${esc(r.name)}</button>`).join(' and ')} load${waiting.length > 1 ? '' : 's'} when you move the map there.</p>` : ''}${loadedRegions.some(r => r.note) ? `<p class="note">Outside India: ${esc(loadedRegions.find(r => r.note).note)}</p>` : ''}
+   <dl><dt>Fuel stations</dt><dd class="num">${fmt(n[0])}</dd><dt>Rest areas and services</dt><dd class="num">${fmt(n[1])}</dd><dt>Truck parking</dt><dd class="num">${fmt(n[2])}</dd><dt>Chargers</dt><dd class="num">${fmt(n[3])}</dd><dt>Substations</dt><dd class="num">${fmt(n[4])}</dd><dt>Highway segments</dt><dd class="num">${fmt(roadLines.length)}</dd></dl>
    <h3>Anywhere else in the world</h3>
    ${liveOK ? '<p class="note">Pan to any region, zoom in until it is roughly a state or province across, then scan it. Data comes live from OpenStreetMap and is added to what you already have.</p><button class="btn primary" id="scan">Scan this view</button>'
             : '<p class="note">Live scanning needs a direct internet connection, which this embedded view does not allow. Open the standalone copy of Volthaul in a normal browser tab to scan any region.</p>'}`;
   const b = $('#scan'); if (b) b.onclick = scan;
+  $$('#coverage [data-goreg]').forEach(x => x.onclick = () => { const r = REGIONS.find(r => r.id === x.dataset.goreg); map.flyTo({center:r.at.slice(0, 2), zoom:r.at[2]}); });
 }
 async function scan() {
   const z = map.getZoom(); if (z < 6) { toast('Zoom in further first: about one state or province across.'); return; }
@@ -894,12 +958,12 @@ function planChain() {
   drawTool(); if (!chainStops.length) toast('The whole route fits in one charge.');
 }
 function onLassoEnd() { lassoing = false; if (draw.length < 3) { draw = []; drawTool(); return; } const xs = draw.map(p => p[0]), ys = draw.map(p => p[1]), b = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-  lassoSel = ranked.filter(c => c.s >= thr && c.lng >= b[0] && c.lng <= b[2] && c.lat >= b[1] && c.lat <= b[3] && inPoly(c.lng, c.lat, draw)); drawTool(); }
+  lassoSel = ranked.filter(c => c.on && c.lng >= b[0] && c.lng <= b[2] && c.lat >= b[1] && c.lat <= b[3] && inPoly(c.lng, c.lat, draw)); drawTool(); }
 
 // ---------- misc UI ----------
 let toastT; function toast(m, ms = 2600) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); if (ms) toastT = setTimeout(() => t.classList.remove('on'), ms); }
 const hideToast = () => $('#toast').classList.remove('on');
-function banner() { const el = $('#banner'); if (!map || !dataReady) return; const b = map.getBounds(); const any = map.getZoom() > 5 && !ranked.some(c => b.contains([c.lng, c.lat]));
+function banner() { const el = $('#banner'); if (!map || !dataReady) return; const b = map.getBounds(), ctr = map.getCenter(); const any = map.getZoom() > 5 && regionState[regionOf(ctr.lat, ctr.lng)] !== 'loading' && !ranked.some(c => b.contains([c.lng, c.lat]));
   el.style.display = any ? 'block' : 'none'; el.innerHTML = liveOK ? 'No data here yet. Open the Data tab and choose <b>Scan this view</b> to pull it from OpenStreetMap.' : 'No bundled data for this area. The standalone copy of Volthaul can scan any region live.'; }
 const qi = $('#q'), res = $('#results'); let hits = [], hi = -1;
 function search() { const v = qi.value.trim(); hits = []; const ll = /^(-?\d+(\.\d+)?)\s*[, ]\s*(-?\d+(\.\d+)?)$/.exec(v);
@@ -922,6 +986,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#report
   liveOK = /offline/.test(location.search) ? false : await probeLive();
   if (!liveOK) { try { await loadScript('data/base.js'); BASE = window.VH_BASE || BASE; } catch {} }
   if (narrow.matches) qi.placeholder = 'Find a city';
+  window.__volthaul = {get map() { return map; }, get ranked() { return ranked; }};   // read-only handle for tools/smoke.mjs
   map = new maplibregl.Map({container:'map', style:liveOK ? liveStyle() : offlineStyle(), center:hashView ? hashView.center : sharedSite ? h3.cellToLatLng(sharedSite).reverse() : [80.5, 22.5], zoom:hashView ? hashView.zoom : sharedSite ? S.res + 3 : narrow.matches ? 3.4 : 4.1, attributionControl:false, maxPitch:0, dragRotate:false});
   map.touchZoomRotate.disableRotation();
   map.addControl(new maplibregl.AttributionControl({compact:true, customAttribution:'Points © OpenStreetMap contributors (ODbL) · Natural Earth' + (liveOK ? ' · OpenFreeMap' : '')}), 'bottom-right');
@@ -930,26 +995,27 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#report
   map.once('style.load', () => setTimeout(() => { $('#boot').classList.add('gone'); drawLabels(); banner(); if (narrow.matches) $('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'); }, 50));
   fitPad(false);
   map.on('move', () => requestAnimationFrame(drawLabels));
-  map.on('moveend', () => { if (!reportBusy) writeHash(); banner(); });
+  map.on('moveend', () => { if (!reportBusy) { writeHash(); loadRegionsInView(); } banner(); });
   map.on('click', e => {
     const {lng, lat} = e.lngLat;
     if (tool === 'inspect') { select(h3.latLngToCell(lat, lng, S.res)); }
     else if (tool === 'measure' || tool === 'chain') { draw.push([lng, lat]); if (tool === 'chain') { if (draw.length > 1) legs.push(makeLeg(draw.at(-2), draw.at(-1))); chainStops = []; clearMarkers(); } drawTool(); }
   });
   const tip = $('#tip');
-  map.on('mousemove', e => { if (tool !== 'inspect') { tip.style.display = 'none'; return; } const c = cells.get(h3.latLngToCell(e.lngLat.lat, e.lngLat.lng, S.res)); if (!c || c.s < thr || !S.layers.hex) { tip.style.display = 'none'; map.getCanvas().style.cursor = ''; return; } map.getCanvas().style.cursor = 'pointer'; tip.style.display = 'block'; tip.textContent = `Score ${Math.round(c.s)} · #${fmt(c.rank)}`; tip.style.left = e.point.x + 14 + 'px'; tip.style.top = e.point.y + 14 + 'px'; });
+  map.on('mousemove', e => { if (tool !== 'inspect') { tip.style.display = 'none'; return; } const c = cells.get(h3.latLngToCell(e.lngLat.lat, e.lngLat.lng, S.res)); if (!c || !c.on || !S.layers.hex) { tip.style.display = 'none'; map.getCanvas().style.cursor = ''; return; } map.getCanvas().style.cursor = 'pointer'; tip.style.display = 'block'; tip.textContent = `Score ${Math.round(c.s)} · #${fmt(c.rank)}`; tip.style.left = e.point.x + 14 + 'px'; tip.style.top = e.point.y + 14 + 'px'; });
   map.getCanvas().addEventListener('mouseleave', () => tip.style.display = 'none');
   const cc = map.getCanvasContainer();
   cc.addEventListener('pointerdown', e => { if (tool !== 'lasso' || e.button) return; lassoing = true; lassoSel = []; draw = []; cc.setPointerCapture(e.pointerId); });
   cc.addEventListener('pointermove', e => { if (!lassoing) return; const r = cc.getBoundingClientRect(), p = map.unproject([e.clientX - r.left, e.clientY - r.top]); draw.push([p.lng, p.lat]); if (draw.length % 3 === 0) drawTool(); });
   cc.addEventListener('pointerup', () => { if (lassoing) onLassoEnd(); });
-  const onTheme = () => { const d = isDark(); if (d === dark) return; dark = d; map.setStyle(liveOK ? liveStyle() : offlineStyle()); };
+  const onTheme = () => { const d = isDark(); if (d === dark) return; dark = d; map.setStyle(liveOK ? liveStyle() : offlineStyle(), {diff:false}); };   // a full reload fires style.load, which re-adds Volthaul's own layers
   new MutationObserver(onTheme).observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']}); prefersDark.addEventListener('change', onTheme);
   renderMix(); renderShort(); refreshInspect(); renderCoverage();
   toast('Loading the highway network…', 0);
   const gotRoads = await roadsP;
   performance.mark('vh-roads-in'); ingestRoads(); performance.mark('vh-ingested'); compute(); dataReady = true; performance.measure('vh-score', 'vh-roads-in');
   refreshPoints(); renderShort(); refreshInspect(); renderCoverage(); banner();
+  await loadRegionsInView();   // a link or saved view may open in Europe or the US
   if (sharedSite) { select(sharedSite); if ('report' in HASH) openReport(sharedSite); }
   if (gotRoads) { if (sharedScenario || sharedSite) toast('Showing a shared scenario. Your own data files are not part of links.', 4000); else hideToast(); } else toast('The highway data could not load, so scores leave out corridor load. Reload to try again.', 8000);
 })();

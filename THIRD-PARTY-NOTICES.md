@@ -8,10 +8,15 @@ Loaded from public CDNs at runtime (not copied into this folder):
 
 Data bundled in `data/`:
 
-- `data/india.js` and `data/roads-india.js`: © OpenStreetMap contributors, Open Database License 1.0. https://www.openstreetmap.org/copyright
+- `data/india.js`, `data/roads-india.js`, `data/region-europe.js` and `data/region-us.js`: © OpenStreetMap contributors, Open Database License 1.0. https://www.openstreetmap.org/copyright
 - `data/base.js` and `data/places.js`: Natural Earth, public domain. https://www.naturalearthdata.com
 
 Live mode only:
 
 - Basemap tiles from OpenFreeMap (https://openfreemap.org), © OpenMapTiles, © OpenStreetMap contributors.
 - Live scans query the public Overpass API (https://overpass-api.de), falling back to the public mirror at maps.mail.ru when it is busy. Data © OpenStreetMap contributors, ODbL 1.0.
+
+Development tools only (in `tools/`, not part of the website):
+
+- **puppeteer-core**: Apache License 2.0. Drives headless Chrome for the smoke test and screenshots.
+- **gifenc**: MIT. **pngjs**: MIT. Used to make the README demo GIF.

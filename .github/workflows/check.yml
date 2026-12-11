@@ -1,0 +1,26 @@
+name: Check
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    name: Loads, scores and reports
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tools/package-lock.json
+      - name: Install test tools
+        run: npm ci
+        working-directory: tools
+      - name: Syntax check the build tools
+        run: for f in tools/*.mjs; do node --check "$f"; done
+      - name: Smoke test in headless Chrome
+        run: node tools/smoke.mjs
