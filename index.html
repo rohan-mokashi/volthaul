@@ -871,7 +871,11 @@ $('#slList').addEventListener('click', e => { const row = e.target.closest('.sl'
   if (e.target.matches('[data-rm]')) { shortlist.splice(+row.dataset.i, 1); store.set('vh.shortlist.v1', shortlist); renderShort(); paint(); } });
 $('#slList').addEventListener('input', e => { const row = e.target.closest('.sl'); if (row) { shortlist[+row.dataset.i].note = e.target.value; store.set('vh.shortlist.v1', shortlist); } });
 const csvCell = v => /[",\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : v;
-const toCsv = () => ['name,lat,lng,score,hex_id,hex_resolution,note,added'].concat(shortlist.map(s => [s.name, s.lat, s.lng, s.s, s.h, s.res, s.note, s.added].map(csvCell).join(','))).join('\n');
+// factor columns come from the current scores; they are empty for sites that are not scored right now (region not loaded, other hexagon size)
+const toCsv = () => ['name,lat,lng,score_when_pinned,hex_id,hex_resolution,score_now,rank_in_region,sites_in_region,' + FACTORS.map(f => f.name.toLowerCase().replace(/ /g, '_')).join(',') + ',nearest_substation_km,substation_kv,nearest_charger_km,trucks_per_day,truck_parking,rest_areas,note,added']
+  .concat(shortlist.map(s => { const c = s.res === S.res && cells.get(s.h), v = (x, d = 0) => c && x != null ? +x.toFixed(d) : '';
+    return [s.name, s.lat, s.lng, s.s, s.h, s.res, c ? Math.round(c.s) : '', c ? c.rank : '', c ? c.of : '', ...FACTORS.map(f => c && c[f.k] != null ? Math.round(c[f.k] * 100) : ''),
+      v(c && c.subKm, 1), c && c.subKv ? c.subKv : '', v(c && c.chgKm, 1), v(c && c.trk), c ? c.park : '', c ? c.rest : '', s.note, s.added].map(csvCell).join(','); })).join('\n');
 const toGeo = () => JSON.stringify({type:'FeatureCollection', features:shortlist.map(s => ({type:'Feature', properties:{name:s.name, score:s.s, hex_id:s.h, note:s.note}, geometry:{type:'Polygon', coordinates:[h3.cellToBoundary(s.h, true)]}}))}, null, 1);
 async function copy(text, title) { try { await navigator.clipboard.writeText(text); toast(title + ' copied'); } catch { $('#mTitle').textContent = title; $('#mText').value = text; $('#modal').classList.add('on'); $('#mText').select(); } }
 $('#cpCsv').onclick = () => copy(toCsv(), 'CSV'); $('#cpGeo').onclick = () => copy(toGeo(), 'GeoJSON');
