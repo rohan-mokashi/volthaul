@@ -100,6 +100,8 @@ dt{color:var(--mute)}dd{margin:0;text-align:right}
 .cmp th{font-weight:600;vertical-align:bottom;white-space:normal;min-width:84px}
 .cmp th:first-child,.cmp td:first-child{text-align:left;position:sticky;left:0;background:var(--panel);font-weight:500;min-width:0}
 .cmp .best{font-weight:700;color:var(--accent)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.cmp td:first-child,.cmp th[scope=row]{text-align:left;position:sticky;left:0;background:var(--panel);font-weight:500;min-width:0;white-space:nowrap}
 .sl input{grid-column:1/-1;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--bg);font-size:16px}
 .sl .row{grid-column:1/-1}
 .link{border:0;background:none;color:var(--accent);padding:4px 0;font-weight:600;min-height:32px}
@@ -860,8 +862,8 @@ function renderCompare() {
     ['Highway in hexagon', c => Math.round(c.road * 10) / 10, v => fmt(v, 1) + ' km', 1]];
   const body = rows.map(([label, get, show, dir]) => {
     const vals = on.map(x => get(x.c)), ok = vals.filter(v => v != null), best = dir && ok.length > 1 && new Set(ok).size > 1 ? (dir > 0 ? Math.max(...ok) : Math.min(...ok)) : null;
-    return `<tr><td>${label}</td>${vals.map((v, i) => `<td${v != null && v === best ? ' class="best"' : ''}>${show(v, on[i].c)}</td>`).join('')}</tr>`; }).join('');
-  el.innerHTML = `<div class="cmp"><table><thead><tr><th></th>${on.map(x => `<th>${esc(x.s.name)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>
+    return `<tr><th scope="row">${label}</th>${vals.map((v, i) => `<td${v != null && v === best ? ' class="best"' : ''}>${show(v, on[i].c)}</td>`).join('')}</tr>`; }).join('');
+  el.innerHTML = `<div class="cmp" role="region" aria-label="Comparison of pinned sites" tabindex="0"><table><caption class="sr">Pinned sites side by side; the best value in each row is highlighted</caption><thead><tr><td></td>${on.map(x => `<th scope="col">${esc(x.s.name)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>
     <p class="note">Factor rows are percentiles within each site's region (0 to 100). Highlighted: the best of the compared sites; a nearer charger is neither better nor worse, so it is not marked.${off ? ` ${off} pinned site${off === 1 ? ' is' : 's are'} not scored right now and left out.` : ''}</p>`;
 }
 $('#slCmpBtn').onclick = () => { cmpOpen = !cmpOpen; renderCompare(); };
