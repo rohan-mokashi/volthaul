@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Volthaul</title>
 <meta name="claude:search" content="Volthaul is a map tool for choosing where to build charging hubs for battery-electric heavy trucks. You tune a weighted score from open data (truck stops, highway corridors, grid substations, gaps between existing chargers), click hexagons to see why they score well, lasso areas, plan charging stops along highway routes by truck range, load your own charger and GPS stop lists, and export a shortlist. It looks like a road atlas with a heat-coloured hexagon grid, similar to GIS site-suitability or EV charger planning tools.">
-<meta name="description" content="Find sites for electric truck charging hubs. Volthaul scores highway hexagons across India, Europe and the United States from open data. Tune the weights, plan routes and print a one-page report for any site.">
+<meta name="description" content="Find sites for electric truck charging hubs. Volthaul scores highway hexagons across India, Europe, North America, and Australia and New Zealand from open data. Tune the weights, plan routes and print a one-page report for any site.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Volthaul">
 <meta property="og:title" content="Volthaul: where should electric trucks charge?">
-<meta property="og:description" content="Score highway sites for truck charging hubs from open data, tune the weights, and print a report for any site. India, Europe and the United States.">
+<meta property="og:description" content="Score highway sites for truck charging hubs from open data, tune the weights, and print a report for any site. India, Europe, North America, and Australia and New Zealand.">
 <meta property="og:url" content="https://volthaul.vercel.app/">
 <meta property="og:image" content="https://volthaul.vercel.app/og.png">
 <meta property="og:image:width" content="1200">
@@ -309,7 +309,7 @@ pre{background:var(--soft);border-radius:8px;padding:10px;font-size:12.5px;overf
     <p class="note">Where no count lies within 30 km, Truck traffic is left out of that hexagon and the other weights share its score.</p>
     <p class="note">The score is the weighted average × 100. Open-data demand is a proxy: fuel stations count 1, rest areas 3, truck parking 4. Your own CSV replaces or blends with it, measured in truck-hours.</p>
     <h3>Sources and licences</h3>
-    <p class="note">Map points and the highway networks for India, Europe and the United States: © OpenStreetMap contributors, ODbL 1.0 (openstreetmap.org/copyright). Basemap and cities: Natural Earth, public domain. Routing runs in your browser on that highway network. Live basemap tiles, where available: OpenFreeMap, built from OpenStreetMap. Truck traffic counts that come with the map data: Germany, Bundesanstalt für Straßenwesen (BASt) automatic counting stations, CC BY 4.0, heavy vehicles per day from the latest year each station has; United States, FHWA Highway Performance Monitoring System, public domain, truck AADT on Interstates and freeways averaged per hexagon. Hexagon grid: H3 (Apache 2.0). Map engine: MapLibre GL JS (BSD-3-Clause).</p>
+    <p class="note">Map points and the highway networks for India, Europe, North America, and Australia and New Zealand: © OpenStreetMap contributors, ODbL 1.0 (openstreetmap.org/copyright). Basemap and cities: Natural Earth, public domain. Routing runs in your browser on that highway network. Live basemap tiles, where available: OpenFreeMap, built from OpenStreetMap. Truck traffic counts that come with the map data: Germany, Bundesanstalt für Straßenwesen (BASt) automatic counting stations, CC BY 4.0, heavy vehicles per day from the latest year each station has; United States, FHWA Highway Performance Monitoring System, public domain, truck AADT on Interstates and freeways averaged per hexagon. Hexagon grid: H3 (Apache 2.0). Map engine: MapLibre GL JS (BSD-3-Clause).</p>
   </section>
 </aside>
 
@@ -348,7 +348,8 @@ const PTS0 = window.VH_POINTS || {region:'', built:'', rows:[]};
 const REGIONS = [
   {id:'india', name:'India', box:[60, 5, 98, 38]},
   {id:'europe', name:'Europe', box:[-12, 34, 45, 72], src:'data/region-europe.js', at:[10, 50, 4]},
-  {id:'us', name:'United States', box:[-126, 24, -66, 50], src:'data/region-us.js', at:[-96, 38, 3.6]}];
+  {id:'na', name:'North America', box:[-174, 8, -50, 72], src:'data/region-na.js', at:[-97, 40, 3.2]},
+  {id:'oceania', name:'Australia and New Zealand', box:[112, -48, 180, -8], src:'data/region-oceania.js', at:[146, -30, 3.4]}];
 const regionOf = (lat, lng) => { for (const r of REGIONS) if (lng >= r.box[0] && lng <= r.box[2] && lat >= r.box[1] && lat <= r.box[3]) return r.id; return 'other'; };
 const regionName = id => (REGIONS.find(r => r.id === id) || {name:'scanned areas'}).name;
 const loadedRegions = PTS0.region ? [{name:PTS0.region, built:PTS0.built}] : [];
@@ -494,7 +495,7 @@ async function loadRegionsInView() {   // loads a bundled region the first time 
     if (d.counts && d.counts.rows.length) {   // open truck counts that come with the region: [dLat, dLng, trucks/day, source] in 1e-4 degrees
       const c = d.counts.rows; let la = 0, ln = 0, n = 0;
       for (let i = 0; i < c.length; i += 4) { la += c[i]; ln += c[i+1]; openCnt.push([la / 1e4, ln / 1e4, c[i+2], d.counts.sources[c[i+3]] || '']); n++; }
-      openCntSrc.push({region:r.name, sources:d.counts.sources, n}); rebuildCnt(); refreshCnt(); renderOpenCnt();
+      openCntSrc.push({region:r.name, sources:d.counts.sources, n}); rebuildCnt(); refreshCnt(); renderOpenCnt(); renderCntState();
     }
     loadedRegions.push({name:r.name, built:d.built, note:d.note});
     regionState[r.id] = 'ready';
@@ -726,7 +727,7 @@ function addOverlay() {
   const circ = (id, kinds, color, r0, r1) => map.addLayer({id, type:'circle', source:'vh-pts', filter:['in',['get','k'],['literal',kinds]], paint:{'circle-color':color, 'circle-radius':['interpolate',['linear'],['zoom'],3,r0,10,r1], 'circle-stroke-color':panel, 'circle-stroke-width':['interpolate',['linear'],['zoom'],4,0,8,1]}});
   circ('fuel', [0], '#8a8f98', .8, 3.5); circ('stops', [1,2], '#0f766e', 1.6, 5.5); circ('sub', [4], '#2563eb', 1.4, 5); circ('chg', [3], '#0891b2', 1.8, 6);
   map.addLayer({id:'csv', type:'circle', source:'vh-csv', paint:{'circle-color':'#c2410c', 'circle-radius':['interpolate',['linear'],['zoom'],3,1.5,10,5], 'circle-opacity':.8}});
-  map.addLayer({id:'cnt', type:'circle', source:'vh-cnt', paint:{'circle-color':'#7c3aed', 'circle-opacity':.85, 'circle-radius':['interpolate',['linear'],['sqrt',['get','v']],0,2,40,4,120,9], 'circle-stroke-color':panel, 'circle-stroke-width':1}});
+  map.addLayer({id:'cnt', type:'circle', source:'vh-cnt', paint:{'circle-color':'#7c3aed', 'circle-opacity':.85, 'circle-radius':['interpolate',['linear'],['zoom'],3,['interpolate',['linear'],['sqrt',['get','v']],0,1,40,1.5,120,3],7,['interpolate',['linear'],['sqrt',['get','v']],0,2,40,4,120,9]], 'circle-stroke-color':panel, 'circle-stroke-width':['interpolate',['linear'],['zoom'],4,0,6,1]}}, 'hex');   // under the hexagons, so the scores stay readable
   map.addLayer({id:'draw-fill', type:'fill', source:'vh-draw', filter:['==',['geometry-type'],'Polygon'], paint:{'fill-color':css('--accent'), 'fill-opacity':.12}});
   map.addLayer({id:'draw-case', type:'line', source:'vh-draw', filter:['!=',['geometry-type'],'Point'], layout:{'line-join':'round', 'line-cap':'round'}, paint:{'line-color':panel, 'line-width':6, 'line-opacity':.85}});
   map.addLayer({id:'draw-line', type:'line', source:'vh-draw', layout:{'line-join':'round'}, paint:{'line-color':css('--accent'), 'line-width':3, 'line-dasharray':[2,1.2]}});
@@ -745,7 +746,7 @@ function paint() {   // hexagons hidden by the Top-% filter stay out of the map 
   map.setFilter('hex-sel', ['==',['get','h'], selected || '']);
 }
 function applyLayers() { if (!map || !map.getLayer('hex')) return; if (shownKinds().join() !== ptSent.join()) refreshPoints(); for (const [k] of LAYERS) { const v = S.layers[k] ? 'visible' : 'none'; map.setLayoutProperty(k, 'visibility', v); if (k === 'hex') { map.setLayoutProperty('hex-edge', 'visibility', v); } if (k === 'corr') for (const p of packs) if (p.region && map.getLayer('corr-' + p.region)) map.setLayoutProperty('corr-' + p.region, 'visibility', v); } }
-// Only point kinds whose layer is switched on go to the map: with Europe and the US loaded there are over 400,000 points.
+// Only point kinds whose layer is switched on go to the map: with every region loaded there are over 400,000 points.
 const PT_LAYERS = {fuel:[0], stops:[1,2], chg:[3], sub:[4]};
 let ptSent = [], roadsSent = -1;
 const shownKinds = () => Object.entries(PT_LAYERS).filter(([k]) => S.layers[k]).flatMap(([, v]) => v);
@@ -785,13 +786,18 @@ narrow.addEventListener('change', () => { if (!narrow.matches) document.body.cla
 function renderMix() {
   $('#welcome').hidden = !S.welcome;
   $('#presets').innerHTML = Object.keys(PRESETS).map(p => `<button class="chip" aria-pressed="${JSON.stringify(PRESETS[p]) === JSON.stringify(S.w)}" data-p="${p}">${p}</button>`).join('');
-  $('#weights').innerHTML = FACTORS.map(f => `<div class="slider"><label for="w${f.k}">${f.name}</label><output class="num" id="o${f.k}">${S.w[f.k]}</output><input type="range" id="w${f.k}" min="0" max="10" step="1" value="${S.w[f.k]}"><small>${f.d}${f.k === 'T' && !counts.length ? ' <b>No counts loaded yet, so this weight has no effect.</b>' : ''}</small></div>`).join('');
+  $('#weights').innerHTML = FACTORS.map(f => `<div class="slider"><label for="w${f.k}">${f.name}</label><output class="num" id="o${f.k}">${S.w[f.k]}</output><input type="range" id="w${f.k}" min="0" max="10" step="1" value="${S.w[f.k]}"><small>${f.d}${f.k === 'T' ? ' <b id="tNote"></b>' : ''}</small></div>`).join('');
   $('#tops').innerHTML = TOPS.map(([v, l]) => `<button class="chip" aria-pressed="${S.top === v}" data-t="${v}">${l}</button>`).join('');
   $('#res').value = S.res;
   const srcs = [['proxy','Open data'],['csv','My data'],['blend','Blend both']];
   $('#demandSrc').innerHTML = srcs.map(([v, l]) => `<button class="chip" aria-pressed="${S.src === v}" data-s="${v}" ${v !== 'proxy' && !csvRows.length ? 'disabled' : ''}>${l}</button>`).join('');
   $('#demandNote').textContent = csvRows.length ? `${fmt(csvRows.length)} of your stop events loaded.` : 'Load your own GPS stop data in the Data tab to unlock the other two.';
   $('#layers').innerHTML = LAYERS.map(([k, l, c]) => `<label class="check"><input type="checkbox" data-l="${k}" ${S.layers[k] ? 'checked' : ''}>${c ? `<span class="sw" style="background:${c}"></span>` : '<span class="sw" style="background:linear-gradient(90deg,#ffc066,#a3184f)"></span>'}${l}</label>`).join('');
+  renderCntState();
+}
+// counts can arrive later with a region, so the Truck traffic note and the legend are refreshed on their own, without rebuilding the sliders
+function renderCntState() {
+  const t = $('#tNote'); if (t) t.textContent = cntAll.length ? '' : 'No counts loaded yet, so this weight has no effect.';
   $('#legendPts').innerHTML = LAYERS.filter(([k, , c]) => c && S.layers[k] && (k !== 'csv' || csvRows.length) && (k !== 'cnt' || cntAll.length)).map(([, l, c]) => `<div class="row" style="gap:6px"><span class="sw" style="background:${c}"></span>${l}</div>`).join('');
 }
 $('#p-mix').addEventListener('click', e => {
@@ -1120,7 +1126,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#report
   const gotRoads = await roadsP;
   performance.mark('vh-roads-in'); ingestRoads(); performance.mark('vh-ingested'); compute(); dataReady = true; performance.measure('vh-score', 'vh-roads-in');
   refreshPoints(); renderShort(); refreshInspect(); renderCoverage(); banner();
-  await loadRegionsInView();   // a link or saved view may open in Europe or the US
+  await loadRegionsInView();   // a link or saved view may open in any region
   if (sharedSite) { select(sharedSite); if ('report' in HASH) openReport(sharedSite); }
   if (gotRoads) { if (sharedScenario || sharedSite) toast('Showing a shared scenario. Your own data files are not part of links.', 4000); else hideToast(); } else toast('The highway data could not load, so scores leave out corridor load. Reload to try again.', 8000);
 })();

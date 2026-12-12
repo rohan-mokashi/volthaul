@@ -2,7 +2,7 @@
 
 [![Check](https://github.com/rohan-mokashi/volthaul/actions/workflows/check.yml/badge.svg)](https://github.com/rohan-mokashi/volthaul/actions/workflows/check.yml)
 
-**Where should electric trucks charge?** Volthaul is a map tool for choosing sites for battery-electric heavy-truck charging hubs. It scores every highway hexagon across India, Europe and the United States from open data. You tune the weights, plan routes, and print a one-page report for any site.
+**Where should electric trucks charge?** Volthaul is a map tool for choosing sites for battery-electric heavy-truck charging hubs. It scores every highway hexagon across India, Europe, North America, and Australia and New Zealand from open data. You tune the weights, plan routes, and print a one-page report for any site.
 
 **Try it: https://volthaul.vercel.app**
 
@@ -17,7 +17,7 @@
 ## What it does
 
 - **Score mix**: every hexagon touching a highway or truck stop gets a 0 to 100 siting score from up to five factors: dwell demand, corridor load, grid reach, service gap and truck traffic. Drag the weights or pick a preset. The map updates as you drag.
-- **Regions**: India loads with the page. Europe and the United States load the first time you move the map there, or click their names in the Data tab. Scores are ranked within each region, so Europe's dense motorway network doesn't push India's sites down the list. Outside India, chargers are only those tagged for trucks, substations are the transmission grid (33 kV and up), and points more than about 15 km from a highway are left out, which keeps the downloads to 3.8 MB for Europe and 2.4 MB for the US.
+- **Regions**: India loads with the page. Europe, North America (the US, Canada and Mexico) and Australia with New Zealand load the first time you move the map there, or click their names in the Data tab. Scores are ranked within each region, so Europe's dense motorway network doesn't push India's sites down the list. Outside India, chargers are only those tagged for trucks, substations are the transmission grid (33 kV and up), and points more than about 15 km from a highway are left out, which keeps the downloads to 3.8 MB for Europe, 2.8 MB for North America and 0.4 MB for Australia and New Zealand.
 - **Inspect**: click a hexagon to see its score, rank in its region, each factor's share, what's inside it, and its distance to the nearest substation and charger.
 - **Lasso** (key 2): draw round an area to get totals and its best five sites.
 - **Measure** (key 3): straight-line distance.
@@ -67,9 +67,9 @@ All of these use OpenStreetMap through the Overpass API. The main server is ofte
 3. For the highway network, put Overpass tiles in a `roads` subfolder named `t_<lat>_<lng>.json` (4 by 4 degree boxes; the query is in `tools/build-region.mjs`).
 4. `cd tools`, `npm install` (once), then from the project folder `node tools/build-data.mjs <that folder>`.
 
-**Europe and the United States**
+**Europe, North America, Australia and New Zealand**
 1. `node tools/fetch-region.mjs <raw folder> <path to ne_50m_admin_0_countries.geojson> europe` downloads the Overpass tiles that touch the region into `<raw folder>/europe` (`roads/` 4 by 4 degrees, `pois/` 8 by 8 degrees; the queries are in the header of `tools/build-region.mjs`). It retries busy servers and skips tiles it already has.
-2. `node tools/fetch-counts.mjs <raw folder>` saves the open truck counts (Germany into `europe/`, the United States into the North America folder).
+2. `node tools/fetch-counts.mjs <raw folder>` saves the open truck counts (Germany into `europe/`, the United States into `na/`).
 3. `node tools/build-region.mjs <raw folder>/europe europe <path to ne_50m_admin_0_countries.geojson>`. Region ids and boxes are in `tools/regions.mjs`.
 
 Both builders keep every junction so the app can route on the network, bridge short gaps where a highway briefly becomes an ordinary road, and pre-count highway km per hexagon so phones stay fast (`tools/roads-lib.mjs`).
@@ -82,7 +82,7 @@ Both builders keep every junction so the app can route on the network, bridge sh
 - `data/places.js`: world cities for search and labels (always loaded)
 - `data/india.js`: India truck stops, chargers and substations (always loaded)
 - `data/roads-india.js`: India highway network with pre-counted hexagon totals (loaded just after the map appears)
-- `data/region-europe.js`, `data/region-us.js`: points and highway networks for Europe and the United States (loaded when the map moves there)
+- `data/region-europe.js`, `data/region-na.js`, `data/region-oceania.js`: points and highway networks for Europe, North America, and Australia and New Zealand (loaded when the map moves there)
 - `data/base.js`: offline basemap (loaded only when the live basemap is unreachable)
 - `og.png`: the picture shown when a link to the site is shared
 - `vercel.json`: lets browsers cache the data files on the public site
@@ -92,7 +92,7 @@ Both builders keep every junction so the app can route on the network, bridge sh
 ## Licence
 
 - **Code** (`index.html`, `tools/`): Apache License 2.0, see `LICENSE`. Copyright 2026 Rohan Mokashi.
-- **`data/india.js`, `data/roads-india.js`, `data/region-europe.js` and `data/region-us.js`**: built from OpenStreetMap, © OpenStreetMap contributors, under the Open Database Licence 1.0 (https://www.openstreetmap.org/copyright). An adapted version of these databases that you share must also be under ODbL.
+- **`data/india.js`, `data/roads-india.js`, `data/region-europe.js`, `data/region-na.js` and `data/region-oceania.js`**: built from OpenStreetMap, © OpenStreetMap contributors, under the Open Database Licence 1.0 (https://www.openstreetmap.org/copyright). An adapted version of these databases that you share must also be under ODbL.
 - **`data/base.js` and `data/places.js`**: from Natural Earth, public domain.
 - **Pictures** (`docs/`, `og.png`): screenshots of the app; the map data in them is © OpenStreetMap contributors, with basemap tiles from OpenFreeMap.
 - Libraries the page loads keep their own licences; see `THIRD-PARTY-NOTICES.md`.

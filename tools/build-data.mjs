@@ -5,7 +5,7 @@
 //   data/india.js        - truck-relevant points for India from OpenStreetMap (ODbL, attribution required)
 //   data/roads-india.js  - India motorway and trunk network from OpenStreetMap (ODbL), loaded after the map appears,
 //                          with highway km per hexagon pre-counted
-// Europe and the US are built by build-region.mjs instead.
+// The other regions are built by build-region.mjs instead.
 //
 // Usage:  node tools/build-data.mjs <raw-download-folder>
 // The raw folder needs the Natural Earth GeoJSON files and the Overpass CSVs

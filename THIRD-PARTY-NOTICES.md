@@ -8,11 +8,11 @@ Loaded from public CDNs at runtime (not copied into this folder):
 
 Data bundled in `data/`:
 
-- `data/india.js`, `data/roads-india.js`, `data/region-europe.js` and `data/region-us.js`: © OpenStreetMap contributors, Open Database License 1.0. https://www.openstreetmap.org/copyright
+- `data/india.js`, `data/roads-india.js`, `data/region-europe.js`, `data/region-na.js` and `data/region-oceania.js`: © OpenStreetMap contributors, Open Database License 1.0. https://www.openstreetmap.org/copyright
 - `data/base.js` and `data/places.js`: Natural Earth, public domain. https://www.naturalearthdata.com
 - Truck traffic counts inside the region files (the `counts` field):
   - Germany, in `data/region-europe.js`: Bundesanstalt für Straßenwesen (BASt), automatic counting stations on motorways and federal roads, annual results (Jawe CSV), Creative Commons Attribution 4.0 (CC BY 4.0). https://www.bast.de/dauerzaehlstellen . Changed: only the station position and the heavy-vehicle daily average (DTV_SV, all days) are kept, from the latest year each station has data.
-  - United States, in `data/region-us.js`: Federal Highway Administration, Highway Performance Monitoring System (HPMS), a work of the U.S. Government in the public domain. https://www.fhwa.dot.gov/policyinformation/hpms.cfm . Changed: single-unit plus combination truck AADT on Interstates and other freeways, averaged per H3 hexagon of about 17 km.
+  - United States, in `data/region-na.js`: Federal Highway Administration, Highway Performance Monitoring System (HPMS), a work of the U.S. Government in the public domain. https://www.fhwa.dot.gov/policyinformation/hpms.cfm . Changed: single-unit plus combination truck AADT on Interstates and other freeways, averaged per H3 hexagon of about 17 km.
 
 Live mode only:
 

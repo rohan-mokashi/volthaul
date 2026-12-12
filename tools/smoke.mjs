@@ -38,12 +38,12 @@ try {
 
   await shared.page.close();
 
-  // regions: open in India, then move to Europe and the US; each loads once and keeps its own ranking
+  // regions: open in India, then move to Europe, North America and Oceania; each loads once and keeps its own ranking
   const reg = await openApp(browser, base);
   const status = () => reg.page.evaluate(() => ({cov: document.querySelector('#coverage').textContent, n: +(/Scored hexagons right now: ([\d,]+)/.exec(document.querySelector('#coverage').textContent) || [0, '0'])[1].replace(/,/g, '')}));
   const before = (await status()).n;
   await reg.page.click('[data-tab=data]');
-  for (const [name, id] of [['Europe', 'europe'], ['United States', 'us']]) {
+  for (const [name, id] of [['Europe', 'europe'], ['North America', 'na'], ['Australia and New Zealand', 'oceania']]) {
     await reg.page.click(`#coverage [data-goreg=${id}]`);   // the Data tab's "loads when you move the map there" buttons
     await reg.page.waitForFunction(name => new RegExp(name + ' \\(built').test(document.querySelector('#coverage').textContent), {timeout: 90000}, name).catch(() => {});
     const s = await status();
@@ -51,10 +51,10 @@ try {
   }
   // the best hexagon of each region is #1 there
   const ranks = await reg.page.evaluate(() => { const firsts = {}; for (const c of window.__volthaul.ranked) if (!firsts[c.reg]) firsts[c.reg] = {reg: c.reg, rank: c.rank, of: c.of}; return Object.values(firsts); });
-  check(['india', 'europe', 'us'].every(id => ranks.some(r => r.reg === id && r.rank === 1)), 'each region has its own #1 (' + ranks.map(r => `${r.reg}: ${r.of} ranked`).join(', ') + ')');
+  check(['india', 'europe', 'na', 'oceania'].every(id => ranks.some(r => r.reg === id && r.rank === 1)), 'each region has its own #1 (' + ranks.map(r => `${r.reg}: ${r.of} ranked`).join(', ') + ')');
 
   // open truck counts come with the region data and feed the Truck traffic score there
-  const oc = await reg.page.evaluate(() => ({de: window.__volthaul.ranked.filter(c => c.reg === 'europe' && c.T != null).length, us: window.__volthaul.ranked.filter(c => c.reg === 'us' && c.T != null).length, note: document.querySelector('#cntOpen').textContent}));
+  const oc = await reg.page.evaluate(() => ({de: window.__volthaul.ranked.filter(c => c.reg === 'europe' && c.T != null).length, us: window.__volthaul.ranked.filter(c => c.reg === 'na' && c.T != null).length, note: document.querySelector('#cntOpen').textContent}));
   check(oc.de > 500 && oc.us > 2000 && /BASt/.test(oc.note) && /FHWA/.test(oc.note), `open truck counts score hexagons in Germany (${oc.de}) and the US (${oc.us})`);
 
   // pinned sites compare side by side, and the table follows weight changes
@@ -87,7 +87,7 @@ try {
     document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     await new Promise(r => setTimeout(r, 300));
     await new Promise(r => { const iv = setInterval(() => { if ((m.getLayer('hex') && m.getLayer('corr-europe')) || performance.now() - t0 > 30000) { clearInterval(iv); r(); } }, 200); });
-    return !!(m.getLayer('hex') && m.getLayer('corr-europe') && m.getLayer('corr-us'));
+    return !!(m.getLayer('hex') && m.getLayer('corr-europe') && m.getLayer('corr-na') && m.getLayer('corr-oceania'));
   });
   check(themed, 'switching light/dark keeps the score and highway layers');
   await reg.page.close();
