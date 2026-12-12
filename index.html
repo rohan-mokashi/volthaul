@@ -887,7 +887,16 @@ const toCsv = () => ['name,lat,lng,score_when_pinned,hex_id,hex_resolution,score
 const toGeo = () => JSON.stringify({type:'FeatureCollection', features:shortlist.map(s => ({type:'Feature', properties:{name:s.name, score:s.s, hex_id:s.h, note:s.note}, geometry:{type:'Polygon', coordinates:[h3.cellToBoundary(s.h, true)]}}))}, null, 1);
 async function copy(text, title) { try { await navigator.clipboard.writeText(text); toast(title + ' copied'); } catch { $('#mTitle').textContent = title; $('#mText').value = text; $('#modal').classList.add('on'); $('#mText').select(); } }
 $('#cpCsv').onclick = () => copy(toCsv(), 'CSV'); $('#cpGeo').onclick = () => copy(toGeo(), 'GeoJSON');
-$('#dlCsv').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([toCsv()], {type:'text/csv'})); a.download = 'volthaul-shortlist.csv'; a.click(); };
+// Inside a Claude artifact viewer, plain download links do nothing; files go through its save prompt instead
+const dlHost = typeof window.claude?.use === 'function' ? window.claude.use('downloads').catch(() => null) : null;
+async function saveFile(filename, text, type) {
+  if (!dlHost) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); return; }
+  const d = await dlHost;
+  if (!d) { toast('Saving files is not available in this view. Open volthaul.vercel.app to download.', 6000); return; }
+  try { await d.save({filename, data:text}); toast(filename + ' saved'); }
+  catch (e) { if (e?.code === 'declined') return; toast(e?.code === 'rate_limited' ? 'A save prompt is already open. Try again in a moment.' : e?.code === 'host_unavailable' ? 'This app cannot save files. Open Volthaul in a browser to download.' : 'Saving files is not available in this view. Open volthaul.vercel.app to download.', 6000); }
+}
+$('#dlCsv').onclick = () => saveFile('volthaul-shortlist.csv', toCsv(), 'text/csv');
 let clearArm = 0; $('#slClear').onclick = e => { if (!clearArm) { clearArm = 1; e.target.textContent = 'Tap again to clear'; setTimeout(() => { clearArm = 0; e.target.textContent = 'Clear all'; }, 3000); return; } shortlist = []; store.set('vh.shortlist.v1', shortlist); renderShort(); paint(); clearArm = 0; e.target.textContent = 'Clear all'; };
 $('#mClose').onclick = () => $('#modal').classList.remove('on');
 
