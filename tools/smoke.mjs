@@ -54,8 +54,8 @@ try {
   check(['india', 'europe', 'na', 'oceania'].every(id => ranks.some(r => r.reg === id && r.rank === 1)), 'each region has its own #1 (' + ranks.map(r => `${r.reg}: ${r.of} ranked`).join(', ') + ')');
 
   // open truck counts come with the region data and feed the Truck traffic score there
-  const oc = await reg.page.evaluate(() => ({de: window.__volthaul.ranked.filter(c => c.reg === 'europe' && c.T != null).length, us: window.__volthaul.ranked.filter(c => c.reg === 'na' && c.T != null).length, note: document.querySelector('#cntOpen').textContent}));
-  check(oc.de > 500 && oc.us > 2000 && /BASt/.test(oc.note) && /FHWA/.test(oc.note), `open truck counts score hexagons in Germany (${oc.de}) and the US (${oc.us})`);
+  const oc = await reg.page.evaluate(() => { const n = f => window.__volthaul.ranked.filter(c => c.T != null && f(c)).length; return {de: n(c => c.reg === 'europe' && c.lng > 6 && c.lng < 15 && c.lat > 47.5 && c.lat < 55), gb: n(c => c.reg === 'europe' && c.lng < 1.7 && c.lat > 50 && c.lat < 58.6), us: n(c => c.reg === 'na'), oc: n(c => c.reg === 'oceania'), note: document.querySelector('#cntOpen').textContent}; });
+  check(oc.de > 500 && oc.gb > 300 && oc.us > 2000 && oc.oc > 300 && ['BASt', 'Department for Transport', 'FHWA', 'Queensland', 'Victorian', 'NZ Transport Agency'].every(s => oc.note.includes(s)), `open truck counts score hexagons in Germany (${oc.de}), Great Britain (${oc.gb}), the US (${oc.us}) and Australia/New Zealand (${oc.oc})`);
 
   // pinned sites compare side by side, and the table follows weight changes
   const cmp = await reg.page.evaluate(async () => {
