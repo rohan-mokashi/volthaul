@@ -20,6 +20,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap">
+<link rel="preload" href="data/roads-india-bins.js" as="script">
 <link rel="preload" href="data/roads-india.js" as="script">
 <style>
 /* VOICE  calm, exact planning tool; numbers first, every score explains itself.
@@ -422,10 +423,10 @@ function addRoad(coords, w, scan, bundled) { roadLines.push({coords, w, scan, bu
 let graph = null;
 let dataReady = false;
 const packs = [];   // bundled highway networks, one per region: {bins, cache:{res: Map}}
-function ingestRoads(pack = window.VH_ROADS, region = '') {   // India at start-up; other regions go through loadRegionsInView
+function ingestRoads(pack = window.VH_ROADS, region = '', into = null) {   // India at start-up; other regions go through loadRegionsInView
     // bundled OpenStreetMap highways: [cls, lat0, lng0, dLat, dLng, ...] in 1e-4 degrees
   if (!pack) return; if (pack === window.VH_ROADS) window.VH_ROADS = null;
-  const p = {bins:pack.bins || null, cache:{}, region}; packs.push(p);
+  const p = into || {bins:pack.bins || null, cache:{}, region}; if (!into) packs.push(p);   // into: India's counts, already loaded on their own
   for (const l of pack.lines) { const c = []; let la = 0, ln = 0; for (let i = 1; i < l.length; i += 2) { la += l[i]; ln += l[i+1]; c.push([ln / 1e4, la / 1e4]); } addRoad(c, l[0] === 1 ? 1 : l[0] === 2 ? .8 : 0, false, p); }
 }
 // Highway km per hexagon for the bundled network. The default size comes pre-counted with the data (tools/bin-roads.mjs);
@@ -1108,6 +1109,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#report
 // ---------- boot ----------
 (async () => {
   dark = isDark();
+  const binsP = loadScript('data/roads-india-bins.js').then(() => true, () => false);   // 16 KB: enough to score, so scores show before the full network
   const roadsP = loadScript('data/roads-india.js').then(() => true, () => false);   // already downloading (preload); lands after the map shows
   liveOK = /offline/.test(location.search) ? false : await probeLive();
   if (!liveOK) { try { await loadScript('data/base.js'); BASE = window.VH_BASE || BASE; } catch {} }
@@ -1151,13 +1153,19 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#report
   new MutationObserver(onTheme).observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']}); prefersDark.addEventListener('change', onTheme);
   renderMix(); renderShort(); refreshInspect(); renderCoverage();
   toast('Loading the highway network…', 0);
+  let early = null;
+  if (await binsP && window.VH_ROADBINS && window.VH_ROADBINS.res === S.res) {   // score now from the per-hexagon counts; the lines only draw the highways and route
+    early = {bins:window.VH_ROADBINS, cache:{}, region:''}; packs.push(early); compute(); dataReady = true; performance.mark('vh-early-score');
+    refreshPoints(); renderShort(); refreshInspect(); renderCoverage(); banner(); toast('Scores are ready. Drawing the highways…', 0);
+  }
   const gotRoads = await roadsP;
-  performance.mark('vh-roads-in'); ingestRoads(); performance.mark('vh-ingested'); compute(); dataReady = true; performance.measure('vh-score', 'vh-roads-in');
+  performance.mark('vh-roads-in'); ingestRoads(window.VH_ROADS, '', early); performance.mark('vh-ingested');
+  if (early) applyLayers(); else { compute(); dataReady = true; } performance.measure('vh-score', 'vh-roads-in');
   refreshPoints(); renderShort(); refreshInspect(); renderCoverage(); banner();
   await loadRegionsInView();   // a link or saved view may open in any region
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});   // keeps the app and opened regions for offline use
   if (sharedSite) { select(sharedSite); if ('report' in HASH) openReport(sharedSite); }
-  if (gotRoads) { if (sharedScenario || sharedSite) toast('Showing a shared scenario. Your own data files are not part of links.', 4000); else hideToast(); } else toast('The highway data could not load, so scores leave out corridor load. Reload to try again.', 8000);
+  if (gotRoads) { if (sharedScenario || sharedSite) toast('Showing a shared scenario. Your own data files are not part of links.', 4000); else hideToast(); } else toast(early ? 'The highway lines could not load, so they are not drawn and routes use straight lines. Reload to try again.' : 'The highway data could not load, so scores leave out corridor load. Reload to try again.', 8000);
   if (!navigator.onLine) toast('You are offline: showing the map data saved on this device. Live scans need a connection.', 6000);
   addEventListener('offline', () => toast('You are offline. Regions you have opened before still work.', 5000));
 })();

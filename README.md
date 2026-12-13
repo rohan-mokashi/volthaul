@@ -94,7 +94,7 @@ Both builders keep every junction so the app can route on the network, bridge sh
 ## Licence
 
 - **Code** (`index.html`, `tools/`): Apache License 2.0, see `LICENSE`. Copyright 2026 Rohan Mokashi.
-- **`data/india.js`, `data/roads-india.js`, `data/region-europe.js`, `data/region-na.js` and `data/region-oceania.js`**: built from OpenStreetMap, © OpenStreetMap contributors, under the Open Database Licence 1.0 (https://www.openstreetmap.org/copyright). An adapted version of these databases that you share must also be under ODbL.
+- **`data/india.js`, `data/roads-india.js`, `data/roads-india-bins.js`, `data/region-europe.js`, `data/region-na.js` and `data/region-oceania.js`**: built from OpenStreetMap, © OpenStreetMap contributors, under the Open Database Licence 1.0 (https://www.openstreetmap.org/copyright). An adapted version of these databases that you share must also be under ODbL.
 - **`data/base.js` and `data/places.js`**: from Natural Earth, public domain.
 - **App icon** (`icon.svg` and the PNG icons): drawn for Volthaul, Apache License 2.0 like the code.
 - **Pictures** (`docs/`, `og.png`): screenshots of the app; the map data in them is © OpenStreetMap contributors, with basemap tiles from OpenFreeMap.
