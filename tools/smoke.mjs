@@ -92,6 +92,13 @@ try {
   check(themed, 'switching light/dark keeps the score and highway layers');
   await reg.page.close();
 
+  // the Mix tab lists the best sites in view, best first, and each one opens in Inspect
+  const bv = await openApp(browser, base);
+  await bv.page.waitForFunction(() => document.querySelectorAll('#bestMix .bestGo').length === 5, {timeout: 120000}).catch(() => {});
+  const bestOk = await bv.page.evaluate(async () => { const bs = [...document.querySelectorAll('#bestMix .bestGo')]; if (bs.length !== 5) return 'listed ' + bs.length; const r = window.__volthaul.ranked, sc = bs.map(b => r.find(c => c.h === b.dataset.h).s); if (sc.some((v, i) => i && sc[i - 1] < v)) return 'not in order'; bs[0].click(); await new Promise(r => setTimeout(r, 400)); return document.querySelector('#tab-inspect').getAttribute('aria-selected') === 'true' && document.querySelector('#p-inspect h2').textContent === bs[0].textContent ? 'ok' : 'did not open'; });
+  check(bestOk === 'ok', 'Best in this view lists five sites in order and opens them (' + bestOk + ')');
+  await bv.page.close(); errors.push(...bv.errors);
+
   // keyboard only: focus the map, press Enter, and the nearest scored hexagon opens in Inspect
   const kb = await openApp(browser, base + '#at-1900-7300-z70');
   await settle(kb.page, 800);

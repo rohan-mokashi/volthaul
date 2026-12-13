@@ -127,6 +127,7 @@ pre{background:var(--soft);border-radius:8px;padding:10px;font-size:12.5px;overf
 .field input{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--bg);font-size:16px;width:100%;text-align:right}
 .legs{list-style:none;padding:0;margin:8px 0 0;font-size:14px}
 .legs li{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:8px;padding:6px 0;border-top:1px solid var(--line);align-items:center}
+.best .bestGo{text-align:left;font-size:14px;padding:2px 0}.best b{font:600 17px/1 "Barlow Condensed",sans-serif}.best .note{grid-column:1/-1;margin:0}
 .pin{width:24px;height:24px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font:700 13px/1 "Barlow Condensed",sans-serif;border:2px solid var(--panel);box-shadow:0 1px 4px rgb(0 0 0/.35)}
 .pin.gap{background:var(--warn)}
 /* legend, labels, toast, tooltip */
@@ -241,6 +242,8 @@ pre{background:var(--soft);border-radius:8px;padding:10px;font-size:12.5px;overf
     <h2>Score mix</h2>
     <p class="lede">Presets, or set each weight yourself.</p>
     <div class="chips" id="presets"></div>
+    <h3>Best in this view</h3>
+    <ol class="legs best" id="bestMix" aria-live="polite"></ol>
     <h3>Weights</h3>
     <div id="weights"></div>
     <h3>Show</h3>
@@ -759,6 +762,29 @@ function addOverlay() {
   paint(); applyLayers(); refreshCsv(); refreshCnt(); drawTool();
 }
 const outlines = new Map();   // hexagon outlines, kept across rescoring
+function bestInView(n) {
+  if (!map || !ranked.length) return [];
+  const cv = map.getCanvas().getBoundingClientRect(), pr = $('#panel').getBoundingClientRect(), bounds = map.getBounds();
+  let right = cv.width, bottom = cv.height;
+  if (narrow.matches) bottom = Math.min(bottom, pr.top - cv.top); else if (pr.left > cv.left) right = Math.min(right, pr.left - cv.left);
+  const out = [];
+  for (const c of ranked) {   // ranked runs from the highest score down, so the first n inside the view are the best
+    if (!c.on || !bounds.contains([c.lng, c.lat])) continue;
+    const p = map.project([c.lng, c.lat]); if (p.x < 0 || p.y < 0 || p.x > right || p.y > bottom) continue;
+    out.push(c); if (out.length >= n) break;
+  }
+  return out;
+}
+let bestT = 0;
+function renderBest() { cancelAnimationFrame(bestT); bestT = requestAnimationFrame(() => {
+  const lists = ['#bestMix', '#bestIns'].map(q => $(q)).filter(Boolean); if (!lists.length) return;
+  const top = dataReady ? bestInView(5) : [];
+  const html = !dataReady ? '<li><span class="note">Scores are loading…</span></li>'
+    : !top.length ? '<li><span class="note">No scored hexagon in view passes the filter. Move the map, zoom out or show more above.</span></li>'
+    : top.map((c, i) => `<li><span class="pin">${i + 1}</span><button class="link bestGo" data-h="${c.h}">${esc(nearestCity(c.lat, c.lng))}</button><b class="num" title="Siting score">${Math.round(c.s)}</b></li>`).join('');
+  for (const l of lists) l.innerHTML = html;
+}); }
+document.addEventListener('click', e => { const b = e.target.closest('.bestGo'); if (!b) return; const c = cells.get(b.dataset.h); if (c) select(c.h); });
 function paint() {   // hexagons hidden by the Top-% filter stay out of the map data, unless selected or shortlisted (their outlines draw)
   if (!map || !map.getSource('vh-hex')) return;
   HEX.features = []; const keep = new Set(shortlist.map(s => s.h)); if (selected) keep.add(selected);
@@ -767,6 +793,7 @@ function paint() {   // hexagons hidden by the Top-% filter stay out of the map 
   map.getSource('vh-hex').setData(HEX);
   map.setFilter('hex-short', ['in',['get','h'],['literal',shortlist.map(s => s.h)]]);
   map.setFilter('hex-sel', ['==',['get','h'], selected || '']);
+  renderBest();
 }
 function applyLayers() { if (!map || !map.getLayer('hex')) return; if (shownKinds().join() !== ptSent.join()) refreshPoints(); for (const [k] of LAYERS) { const v = S.layers[k] ? 'visible' : 'none'; map.setLayoutProperty(k, 'visibility', v); if (k === 'hex') { map.setLayoutProperty('hex-edge', 'visibility', v); } if (k === 'corr') for (const p of packs) if (p.region && map.getLayer('corr-' + p.region)) map.setLayoutProperty('corr-' + p.region, 'visibility', v); } }
 // Only point kinds whose layer is switched on go to the map: with every region loaded there are over 400,000 points.
@@ -838,7 +865,7 @@ $('#p-mix').addEventListener('change', e => { const i = e.target; if (i.dataset.
 function nearestCity(lat, lng) { let best = null, bd = Infinity; for (const c of CITIES) { if (c[3] < 2e4) break; const d = km(lat, lng, c[1], c[2]); if (d < bd) { bd = d; best = c; } } return best ? (bd < 8 ? best[0] : `${fmt(bd)} km from ${best[0]}`) : 'Unnamed area'; }
 function refreshInspect() {
   const el = $('#p-inspect'), c = selected && cells.get(selected);
-  if (!selected) { el.innerHTML = '<h2>Inspect</h2><div class="empty">Click any hexagon on the map to see its score and what drives it.</div>'; return; }
+  if (!selected) { el.innerHTML = '<h2>Inspect</h2><div class="empty">Click any hexagon on the map to see its score and what drives it.</div><h3>Or start from the best in this view</h3><ol class="legs best" id="bestIns"></ol>'; renderBest(); return; }
   if (!c) { el.innerHTML = '<h2>Inspect</h2><div class="empty">No highway or truck stop data falls in this hexagon, so it is not scored.</div>'; return; }
   const w = S.w, tw = twOf(c), pinned = shortlist.some(s => s.h === c.h);
   el.innerHTML = `<h2>${esc(nearestCity(c.lat, c.lng))}</h2><p class="note num">${c.lat.toFixed(4)}, ${c.lng.toFixed(4)}</p>
@@ -1142,7 +1169,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#report
   map.once('style.load', () => setTimeout(() => { $('#boot').classList.add('gone'); drawLabels(); banner(); if (narrow.matches) $('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'); }, 50));
   fitPad(false);
   map.on('move', () => requestAnimationFrame(drawLabels));
-  map.on('moveend', () => { if (!reportBusy) { writeHash(); loadRegionsInView(); } banner(); });
+  map.on('moveend', () => { if (!reportBusy) { writeHash(); loadRegionsInView(); } banner(); renderBest(); });
   map.on('click', e => {
     const {lng, lat} = e.lngLat;
     if (tool === 'inspect') { select(h3.latLngToCell(lat, lng, S.res)); }

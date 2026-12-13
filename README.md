@@ -18,6 +18,7 @@
 
 - **Score mix**: every hexagon touching a highway or truck stop gets a 0 to 100 siting score from up to five factors: dwell demand, corridor load, grid reach, service gap and truck traffic. Drag the weights or pick a preset. The map updates as you drag.
 - **Regions**: India loads with the page. Europe, North America (the US, Canada and Mexico) and Australia with New Zealand load the first time you move the map there, or click their names in the Data tab. Scores are ranked within each region, so Europe's dense motorway network doesn't push India's sites down the list. Outside India, chargers are only those tagged for trucks, substations are the transmission grid (33 kV and up), and points more than about 15 km from a highway are left out, which keeps the downloads to 3.8 MB for Europe, 2.8 MB for North America and 0.4 MB for Australia and New Zealand.
+- **Best in this view**: the Mix tab lists the five highest-scoring hexagons in the part of the map you can see. It updates as you move the map or change weights; pick one to inspect it.
 - **Inspect**: click a hexagon to see its score, rank in its region, each factor's share, what's inside it, and its distance to the nearest substation and charger.
 - **Lasso** (key 2): draw round an area to get totals and its best five sites.
 - **Measure** (key 3): straight-line distance.
