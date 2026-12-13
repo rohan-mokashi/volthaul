@@ -24,6 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readTiles, buildLines, binLines, pieces, countryTest } from './roads-lib.mjs';
+import { packRoads } from './pack-roads.mjs';
 
 const RAW = process.argv[2];
 if (!RAW) { console.error('usage: node tools/build-data.mjs <raw folder>'); process.exit(1); }
@@ -102,6 +103,7 @@ if (fs.existsSync(RD)) {
   const bins = binLines(net.enc);
   fs.writeFileSync(path.join(OUT, 'roads-india.js'), '/* Highways (c) OpenStreetMap contributors, ODbL 1.0, openstreetmap.org/copyright */\nwindow.VH_ROADS=' + JSON.stringify({lines: net.enc, bins}) + ';\n');
   const pc = pieces(net.enc);
+  fs.writeFileSync(path.join(OUT, 'roads-india.bin'), packRoads(net.enc));   // the packed copy the app downloads (tools/pack-roads.mjs)
   // the per-hexagon counts on their own too: a small file, so scores can show before the full network arrives
   fs.writeFileSync(path.join(OUT, 'roads-india-bins.js'), '/* Highway km per hexagon, counted from OpenStreetMap highways (c) OpenStreetMap contributors, ODbL 1.0, openstreetmap.org/copyright */\nwindow.VH_ROADBINS=' + JSON.stringify(bins) + ';\n');
   console.log('roads-india.js', net.ways, 'ways ->', net.enc.length, 'lines,', net.points, 'points,', net.bridges, 'bridges,', net.links, 'short links,', bins.cells.length / 2, 'hexagons; network pieces:', pc.pieces, 'largest share:', (pc.largestShare * 100).toFixed(1) + '%');

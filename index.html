@@ -21,7 +21,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap">
 <link rel="preload" href="data/roads-india-bins.js" as="script">
-<link rel="preload" href="data/roads-india.js" as="script">
+<link rel="preload" href="data/roads-india.bin" as="fetch" crossorigin>
 <style>
 /* VOICE  calm, exact planning tool; numbers first, every score explains itself.
    IDEA   a trucker's road atlas crossed with a utility planner's overlay sheet.
@@ -346,6 +346,24 @@ let inFrame = true; try { inFrame = window.self !== window.top } catch {}
 if (!window.maplibregl || !window.h3) { $('#boot').textContent = 'The map engine could not load. Check your internet connection and reload.'; throw new Error('libs'); }
 let BASE = {countries:{type:'FeatureCollection', features:[]}, states:{type:'FeatureCollection', features:[]}};   // offline basemap, fetched only when the live one is unreachable
 const CITIES = window.VH_PLACES || [];
+// India's highway network as packed by tools/pack-roads.mjs (650 KB, against 1.6 MB for data/roads-india.js).
+// Returns {lines} in the same form as the JSON file: [class, lat0, lng0, dLat, dLng, ...] in 1e-4 degrees.
+async function loadRoadsBin(url) {
+  const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status);
+  let buf = new Uint8Array(await r.arrayBuffer());
+  if (buf[0] === 0x1f && buf[1] === 0x8b) buf = new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  if (String.fromCharCode(buf[0], buf[1], buf[2], buf[3]) !== 'VHR1') throw new Error('not a Volthaul roads file');
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength), n = dv.getUint32(4, true), nc = dv.getUint32(8, true), ns = dv.getUint32(12, true);
+  const reader = p => () => { let v = 0, s = 0, b; do { b = buf[p++]; v |= (b & 127) << s; s += 7; } while (b & 128); return (v >>> 1) ^ -(v & 1); };
+  const cnt = reader(20 + n), start = reader(20 + n + nc), step = reader(20 + n + nc + ns), lines = new Array(n);
+  let pa = 0, pn = 0;
+  for (let k = 0; k < n; k++) {
+    const m = cnt(); let la = pa + start(), ln = pn + start(); const l = [buf[20 + k], la, ln];
+    for (let j = 0; j < m; j++) { const a = step(), b = step(); l.push(a, b); la += a; ln += b; }
+    pa = la; pn = ln; lines[k] = l;
+  }
+  return {lines};
+}
 const loadScript = src => new Promise((ok, no) => { const el = document.createElement('script'); el.src = src; el.onload = ok; el.onerror = no; document.head.append(el); });
 const PTS0 = window.VH_POINTS || {region:'', built:'', rows:[]};
 // Bundled regions. India ships with the page; the others load the first time the map centre moves into them.
@@ -1110,7 +1128,8 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#report
 (async () => {
   dark = isDark();
   const binsP = loadScript('data/roads-india-bins.js').then(() => true, () => false);   // 16 KB: enough to score, so scores show before the full network
-  const roadsP = loadScript('data/roads-india.js').then(() => true, () => false);   // already downloading (preload); lands after the map shows
+  const roadsP = (typeof DecompressionStream === 'function' ? loadRoadsBin('data/roads-india.bin').then(p => { window.VH_ROADS = p; }) : Promise.reject())
+    .catch(() => loadScript('data/roads-india.js')).then(() => true, () => false);   // preloaded; the JSON copy is the fallback for older browsers
   liveOK = /offline/.test(location.search) ? false : await probeLive();
   if (!liveOK) { try { await loadScript('data/base.js'); BASE = window.VH_BASE || BASE; } catch {} }
   if (narrow.matches) qi.placeholder = 'Find a city';
