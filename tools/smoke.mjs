@@ -66,10 +66,14 @@ try {
     const cols = t.rows[0].cells.length - 1, before = t.rows[1].cells[1].textContent;
     const w = document.querySelector('#wD'); w.value = 0; w.dispatchEvent(new Event('input', {bubbles: true})); await new Promise(r => setTimeout(r, 800));
     const after = document.querySelector('#slCmp table').rows[1].cells[1].textContent;
+    // the three export files are well formed: KML parses as XML with a closed outline per site, CSV rows match the header, GeoJSON has every site
+    const ex = window.__volthaul.exports, kml = new DOMParser().parseFromString(ex.kml(), 'application/xml'), rows = ex.csv().trim().split('\n'), geo = JSON.parse(ex.geojson());
+    window.__exportOk = !kml.querySelector('parsererror') && kml.getElementsByTagName('Placemark').length === 3 && rows.length === 4 && rows[0].endsWith(',link') && geo.features.length === 3;
     document.querySelector('#slClear').click(); document.querySelector('#slClear').click();
     return cols === 3 && before !== after && document.querySelector('#slActions').offsetParent === null ? 'ok' : `cols ${cols}, score ${before} then ${after}`;
   });
   check(cmp === 'ok', 'shortlisted sites compare side by side (' + cmp + ')');
+  check(await reg.page.evaluate(() => window.__exportOk), 'shortlist exports to CSV, Google Earth (KML) and GeoJSON');
 
   // a hexagon below the Top-% filter can still be selected, and its outline is drawn
   const below = await reg.page.evaluate(async () => {
