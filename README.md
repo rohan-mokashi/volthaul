@@ -31,6 +31,7 @@
   - Charger lists from a charging network or partner, so the service-gap score counts them.
   - Each has a **made-up sample** button, so people can see the feature without a file.
 - **Anywhere else**: in the full version, **Scan this view** (Data tab) pulls truck stops, chargers, substations and motorways for any region from OpenStreetMap.
+- **Keyboard**: Tab to the map, pan with the arrow keys, zoom with + and -, and press Enter to inspect the hexagon under the crosshair (or the nearest scored one). The result is read out by screen readers. In the panel, the arrow keys move between tabs; keys 1 to 4 pick a map tool.
 - **Offline**: after one visit, the app and every region you have opened reload with no signal (a service worker, `sw.js`, keeps them). Online it always fetches the latest version first. On a phone you can add it to the home screen.
 - **Phones**: the panel becomes a bottom sheet. Tap the bar on top to lower it; picking a map tool lowers it for you.
 

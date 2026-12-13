@@ -92,6 +92,14 @@ try {
   check(themed, 'switching light/dark keeps the score and highway layers');
   await reg.page.close();
 
+  // keyboard only: focus the map, press Enter, and the nearest scored hexagon opens in Inspect
+  const kb = await openApp(browser, base + '#at-1900-7300-z70');
+  await settle(kb.page, 800);
+  await kb.page.focus('.maplibregl-canvas'); await kb.page.keyboard.press('Enter'); await settle(kb.page, 600);
+  const kbOk = await kb.page.evaluate(() => document.querySelector('#tab-inspect').getAttribute('aria-selected') === 'true' && /score \d+/.test(document.querySelector('#toast').textContent) && !!document.querySelector('#p-inspect .big'));
+  check(kbOk, 'keyboard: Enter on the map inspects the nearest scored hexagon');
+  await kb.page.close(); errors.push(...kb.errors);
+
   // offline: after one online visit the app reloads with no network and still scores India and an opened region
   const off = await openApp(browser, base + '#at-5000-1000-z40');
   await off.page.waitForFunction(() => window.__volthaul.ranked.some(c => c.reg === 'europe'), {timeout: 120000});
