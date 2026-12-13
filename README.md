@@ -31,6 +31,7 @@
   - Charger lists from a charging network or partner, so the service-gap score counts them.
   - Each has a **made-up sample** button, so people can see the feature without a file.
 - **Anywhere else**: in the full version, **Scan this view** (Data tab) pulls truck stops, chargers, substations and motorways for any region from OpenStreetMap.
+- **Offline**: after one visit, the app and every region you have opened reload with no signal (a service worker, `sw.js`, keeps them). Online it always fetches the latest version first. On a phone you can add it to the home screen.
 - **Phones**: the panel becomes a bottom sheet. Tap the bar on top to lower it; picking a map tool lowers it for you.
 
 ## Run it locally
@@ -94,5 +95,6 @@ Both builders keep every junction so the app can route on the network, bridge sh
 - **Code** (`index.html`, `tools/`): Apache License 2.0, see `LICENSE`. Copyright 2026 Rohan Mokashi.
 - **`data/india.js`, `data/roads-india.js`, `data/region-europe.js`, `data/region-na.js` and `data/region-oceania.js`**: built from OpenStreetMap, © OpenStreetMap contributors, under the Open Database Licence 1.0 (https://www.openstreetmap.org/copyright). An adapted version of these databases that you share must also be under ODbL.
 - **`data/base.js` and `data/places.js`**: from Natural Earth, public domain.
+- **App icon** (`icon.svg` and the PNG icons): drawn for Volthaul, Apache License 2.0 like the code.
 - **Pictures** (`docs/`, `og.png`): screenshots of the app; the map data in them is © OpenStreetMap contributors, with basemap tiles from OpenFreeMap.
 - Libraries the page loads keep their own licences; see `THIRD-PARTY-NOTICES.md`.

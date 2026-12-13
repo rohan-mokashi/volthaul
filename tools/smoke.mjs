@@ -92,7 +92,20 @@ try {
   check(themed, 'switching light/dark keeps the score and highway layers');
   await reg.page.close();
 
-  const all = [...errors, ...shared.errors, ...reg.errors];
+  // offline: after one online visit the app reloads with no network and still scores India and an opened region
+  const off = await openApp(browser, base + '#at-5000-1000-z40');
+  await off.page.waitForFunction(() => window.__volthaul.ranked.some(c => c.reg === 'europe'), {timeout: 120000});
+  await off.page.evaluate(() => navigator.serviceWorker && navigator.serviceWorker.ready);
+  if (!(await off.page.evaluate(() => !!navigator.serviceWorker.controller))) await off.page.reload({waitUntil: 'load'});
+  await off.page.waitForFunction(() => window.__volthaul?.ranked?.some(c => c.reg === 'europe'), {timeout: 120000});
+  await settle(off.page, 1500);
+  await off.page.setOfflineMode(true);
+  await off.page.reload({waitUntil: 'load', timeout: 60000});
+  const offline = await off.page.waitForFunction(() => { const r = window.__volthaul?.ranked || []; return r.some(c => c.reg === 'europe') && r.some(c => c.reg === 'india'); }, {timeout: 120000}).then(() => true, () => false);
+  check(offline, 'works offline after one visit (India and an opened region reload with no network)');
+  await off.page.close();
+
+  const all = [...errors, ...shared.errors, ...reg.errors, ...off.errors];
   check(!all.length, 'no script errors' + (all.length ? ': ' + all.join(' | ') : ''));
 } catch (e) { check(false, e.message); }
 await browser.close();
