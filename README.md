@@ -87,7 +87,7 @@ Both builders keep every junction so the app can route on the network, bridge sh
 - `data/roads-india-bins.js`: India's highway km per hexagon (16 KB), so scores show as soon as the map does
 - `data/roads-india.bin`: India's highway network, packed by `tools/pack-roads.mjs` (650 KB); it draws the highways and plans routes
 - `data/roads-india.js`: the same network as JSON, used only by browsers that cannot unpack the `.bin` file
-- `data/region-europe.js`, `data/region-na.js`, `data/region-oceania.js`: points and highway networks for Europe, North America, and Australia and New Zealand (loaded when the map moves there)
+- `data/region-europe.js`, `data/region-na.js`, `data/region-oceania.js`: points and highway networks for Europe, North America, and Australia and New Zealand (loaded when the map moves there). The app downloads each as `region-<id>-lite.js` plus packed highways in `region-<id>-roads.bin` (about a quarter smaller, made by `tools/pack-roads.mjs`); the full file is the fallback
 - `data/base.js`: offline basemap (loaded only when the live basemap is unreachable)
 - `og.png`: the picture shown when a link to the site is shared
 - `vercel.json`: lets browsers cache the data files on the public site
@@ -97,7 +97,7 @@ Both builders keep every junction so the app can route on the network, bridge sh
 ## Licence
 
 - **Code** (`index.html`, `tools/`): Apache License 2.0, see `LICENSE`. Copyright 2026 Rohan Mokashi.
-- **`data/india.js`, `data/roads-india.js`, `data/roads-india.bin`, `data/roads-india-bins.js`, `data/region-europe.js`, `data/region-na.js` and `data/region-oceania.js`**: built from OpenStreetMap, © OpenStreetMap contributors, under the Open Database Licence 1.0 (https://www.openstreetmap.org/copyright). An adapted version of these databases that you share must also be under ODbL.
+- **`data/india.js`, `data/roads-india.js`, `data/roads-india.bin`, `data/roads-india-bins.js`, `data/region-europe.js`, `data/region-na.js` and `data/region-oceania.js`, with their `-lite.js` and `-roads.bin` versions**: built from OpenStreetMap, © OpenStreetMap contributors, under the Open Database Licence 1.0 (https://www.openstreetmap.org/copyright). An adapted version of these databases that you share must also be under ODbL.
 - **`data/base.js` and `data/places.js`**: from Natural Earth, public domain.
 - **App icon** (`icon.svg` and the PNG icons): drawn for Volthaul, Apache License 2.0 like the code.
 - **Pictures** (`docs/`, `og.png`): screenshots of the app; the map data in them is © OpenStreetMap contributors, with basemap tiles from OpenFreeMap.

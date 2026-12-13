@@ -478,16 +478,22 @@ function packRegion(d, withGeo) {   // also runs inside the worker, from its sou
     lines:{cls:Int8Array.from(cls), starts:Int32Array.from(starts), flat:Int32Array.from(flat)},
     bins:{res:d.roads.bins.res, tail:d.roads.bins.tail, cells:Float64Array.from(d.roads.bins.cells)}};
 }
-const REGION_WORKER = packRegion.toString() + `
-onmessage = async e => { try { const r = await fetch(e.data); if (!r.ok) throw new Error('HTTP ' + r.status); const t = await r.text();
-  const p = packRegion(JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)), true);
+const REGION_WORKER = packRegion.toString() + '\n' + loadRoadsBin.toString() + `
+const parseRegion = t => JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
+onmessage = async e => { try { const {src, lite, bin} = e.data; let d = null;
+  if (typeof DecompressionStream === 'function') try {   // the lite file plus packed highways: about a quarter smaller than the full file
+    const [rl, rb] = await Promise.all([fetch(lite), loadRoadsBin(bin)]);
+    if (rl.ok) { d = parseRegion(await rl.text()); d.roads.lines = rb.lines; }
+  } catch { d = null; }
+  if (!d) { const r = await fetch(src); if (!r.ok) throw new Error('HTTP ' + r.status); d = parseRegion(await r.text()); }   // the full file
+  const p = packRegion(d, true);
   postMessage(p, [p.pts.buffer, p.pcells.buffer, p.lines.cls.buffer, p.lines.starts.buffer, p.lines.flat.buffer, p.bins.cells.buffer]); }
   catch (err) { postMessage({error: String(err)}); } };`;
 async function fetchRegion(src) {
   if (/^https?:$/.test(location.protocol) && window.Worker) {
     let w; try {
       w = new Worker(URL.createObjectURL(new Blob([REGION_WORKER], {type:'text/javascript'})));
-      return await new Promise((ok, no) => { w.onmessage = e => e.data && e.data.error ? no(new Error(e.data.error)) : ok(e.data); w.onerror = no; setTimeout(() => no(new Error('timed out')), 120000); w.postMessage(new URL(src, location.href).href); });
+      return await new Promise((ok, no) => { w.onmessage = e => e.data && e.data.error ? no(new Error(e.data.error)) : ok(e.data); w.onerror = no; setTimeout(() => no(new Error('timed out')), 120000); const abs = u => new URL(u, location.href).href; w.postMessage({src:abs(src), lite:abs(src.replace(/\.js$/, '-lite.js')), bin:abs(src.replace(/\.js$/, '-roads.bin'))}); });
     } catch {} finally { w && w.terminate(); }   // fall back to a script tag (some sandboxes block workers)
   }
   await loadScript(src); const d = window.VH_REGION; window.VH_REGION = null; if (!d) throw new Error('no region data'); return packRegion(d);

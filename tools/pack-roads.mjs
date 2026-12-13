@@ -1,5 +1,7 @@
 // Packs India's highway network (data/roads-india.js) into data/roads-india.bin, a compact binary file the app
-// downloads instead: about 650 KB against 1.6 MB for the JSON. Run after build-data.mjs: node tools/pack-roads.mjs
+// downloads instead: about 650 KB against 1.6 MB for the JSON. Each region file (data/region-<id>.js) is split the
+// same way into region-<id>-lite.js (everything but the highway lines) and region-<id>-roads.bin. The full files stay
+// as the fallback for browsers, or hosts, that cannot use the .bin files. Run after building: node tools/pack-roads.mjs
 //
 // The pieces are reordered so that each one starts where the previous one ended (reversing a piece when needed;
 // a highway piece has no direction here), which makes most start positions zero. Coordinates stay in 1e-4 degrees.
@@ -11,6 +13,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+
+// Splits a region file's text into the lite file's text and the packed highways
+export function packRegionFile(text) {
+  const head = text.slice(0, text.indexOf('window.VH_REGION='));
+  const d = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
+  const bin = packRoads(d.roads.lines); d.roads.lines = null;
+  return { lite: head + 'window.VH_REGION=' + JSON.stringify(d) + ';\n', bin };
+}
 
 export function packRoads(lines) {
   const pieces = lines.map(l => { const c = [[l[1], l[2]]]; let la = l[1], ln = l[2]; for (let i = 3; i < l.length; i += 2) { la += l[i]; ln += l[i + 1]; c.push([la, ln]); } return { cls: l[0], c }; });
@@ -46,4 +56,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const out = packRoads(lines);
   fs.writeFileSync(path.join(DATA, 'roads-india.bin'), out);
   console.log('roads-india.bin', lines.length, 'pieces,', out.length, 'bytes');
+  for (const f of fs.readdirSync(DATA).filter(f => /^region-[a-z]+\.js$/.test(f))) {
+    const { lite, bin } = packRegionFile(fs.readFileSync(path.join(DATA, f), 'utf8')), id = f.slice(7, -3);
+    fs.writeFileSync(path.join(DATA, `region-${id}-lite.js`), lite); fs.writeFileSync(path.join(DATA, `region-${id}-roads.bin`), bin);
+    console.log(`region-${id}: lite`, lite.length, 'bytes, roads', bin.length, 'bytes');
+  }
 }
