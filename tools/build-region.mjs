@@ -83,15 +83,15 @@ for (const [v, h] of order) {
   for (const [la, ln, k, e] of g) { pts.push(la - pl, ln - pg, k, e); pl = la; pg = ln; }
 }
 
-// Truck traffic counts: {sources, rows:[dLat, dLng, trucksPerDay, sourceIndex, ...]} in 1e-4 degree steps, sorted by latitude
+// Truck traffic counts: {sources, rows:[dLat, dLng, trucksPerDay, sourceIndex, ...], years:[year or 0, ...]} in 1e-4 degree steps, sorted by latitude
 let counts = null;
 const cfs = fs.readdirSync(RAW).filter(f => /^counts-[a-z]+\.json$/.test(f)).sort();
 if (cfs.length) {
-  const sources = [], all = [], rows = [];
-  for (const f of cfs) { const c = JSON.parse(fs.readFileSync(path.join(RAW, f), 'utf8')); for (const [a, b, v] of c.rows) all.push([Math.round(a * 1e4), Math.round(b * 1e4), v, sources.length]); sources.push(c.source); }
+  const sources = [], all = [], rows = [], years = [];
+  for (const f of cfs) { const c = JSON.parse(fs.readFileSync(path.join(RAW, f), 'utf8')); for (const [a, b, v, y] of c.rows) all.push([Math.round(a * 1e4), Math.round(b * 1e4), v, sources.length, y || c.year || 0]); sources.push(c.source); }
   let pl = 0, pg = 0;
-  for (const [lat, lng, v, s] of all.sort((a, b) => a[0] - b[0] || a[1] - b[1])) { rows.push(lat - pl, lng - pg, v, s); pl = lat; pg = lng; }
-  counts = {sources, rows};
+  for (const [lat, lng, v, s, y] of all.sort((a, b) => a[0] - b[0] || a[1] - b[1])) { rows.push(lat - pl, lng - pg, v, s); years.push(y); pl = lat; pg = lng; }
+  counts = years.some(Boolean) ? {sources, rows, years} : {sources, rows};
   console.log('counts', all.length, 'points from', sources.join('; '));
 }
 

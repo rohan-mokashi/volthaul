@@ -1,8 +1,9 @@
 // Downloads openly licensed truck traffic counts and saves them next to the raw region data,
 // where build-region.mjs picks them up:   node tools/fetch-counts.mjs <raw region folder> [source ...]
 //
-// Each source writes <region>/counts-<source>.json as {source, rows:[[lat, lng, trucksPerDay], ...]}.
-// Values are two-way heavy vehicles per day; one-way figures are doubled.
+// Each source writes <region>/counts-<source>.json as {source, year, rows:[[lat, lng, trucksPerDay, year?], ...]}.
+// Values are two-way heavy vehicles per day; one-way figures are doubled. The year of the count is given for
+// the whole file (year) or per row, where the source says it; the app shows it in Inspect.
 //
 //   de   europe   Germany: BASt automatic counting stations, annual results (CC BY 4.0).
 //                 Heavy vehicles per day (DTV_SV, all days), latest year with data.
@@ -16,8 +17,14 @@
 //                 Heavy vehicle AADT per direction on freeways and arterials, doubled.
 //   nz   oceania  New Zealand: NZ Transport Agency state highway traffic monitoring sites (CC BY 4.0).
 //                 Latest AADT times the share of heavy vehicles; ramps left out.
+//   nsw  oceania  New South Wales: Transport for NSW traffic volume counts, Open Data Hub (Creative Commons Attribution).
+//                 Not fetched: download road_traffic_counts_station_reference.csv and
+//                 road_traffic_counts_yearly_summary.csv from the "NSW Roads Traffic Volume Counts API" dataset
+//                 and set NSW_DIR to their folder. Heavy vehicles, all days, full years only; both directions
+//                 (the combined row, or the two directions added); each station's latest year, 2010 or later.
+//                 Where a record appears more than once, the latest update counts. Dropped: counts of zero or less, and heavy shares over 60% of all traffic. One point per station.
 //
-// Except for Germany, where the stations are already sparse, counts are averaged per res-5 hexagon
+// Except for Germany and New South Wales, where the stations are already sparse, counts are averaged per res-5 hexagon
 // (about 17 km across): the score averages counts within 30 km anyway, and the files stay small.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,9 +41,9 @@ async function get(url, as = 'json', tries = 6) {
     catch (e) { if (i >= tries) throw e; await sleep(2000 * i); }
   }
 }
-const save = (region, key, source, rows) => {
+const save = (region, key, source, rows, year = null) => {
   fs.mkdirSync(path.join(RAW, region), {recursive: true});
-  fs.writeFileSync(path.join(RAW, region, `counts-${key}.json`), JSON.stringify({source, rows}));
+  fs.writeFileSync(path.join(RAW, region, `counts-${key}.json`), JSON.stringify(year ? {source, year, rows} : {source, rows}));
   console.log(region, key, rows.length, 'count points:', source);
 };
 const {latLngToCell, cellToLatLng} = await import('h3-js');
@@ -132,7 +139,7 @@ async function queensland() {
   }
   if (pts.length < 500) throw new Error('Queensland census format changed: ' + pts.length + ' sites read');
   console.log('Queensland', pts.length, 'sites');
-  save('oceania', 'qld', `Queensland Department of Transport and Main Roads traffic census ${year} (CC BY 4.0)`, perHex(pts));
+  save('oceania', 'qld', `Queensland Department of Transport and Main Roads traffic census ${year} (CC BY 4.0)`, perHex(pts), year);
 }
 
 async function victoria() {
@@ -143,7 +150,7 @@ async function victoria() {
     const line = g.type === 'MultiLineString' ? g.coordinates.flat() : g.coordinates, [lng, lat] = line[line.length >> 1];
     pts.push([lat, lng, v * 2]); }
   console.log('Victoria', pts.length, 'directional segments');
-  save('oceania', 'vic', `Victorian Department of Transport and Planning annual average daily traffic ${year} (CC BY 4.0)`, perHex(pts));
+  save('oceania', 'vic', `Victorian Department of Transport and Planning annual average daily traffic ${year} (CC BY 4.0)`, perHex(pts), year);
 }
 
 async function newZealand() {
@@ -161,6 +168,34 @@ async function newZealand() {
   save('oceania', 'nz', 'NZ Transport Agency Waka Kotahi state highway traffic monitoring sites (CC BY 4.0)', perHex(pts));
 }
 
-const ALL = {de: germany, gb: greatBritain, us: unitedStates, qld: queensland, vic: victoria, nz: newZealand};
+async function newSouthWales() {
+  const dir = process.env.NSW_DIR;
+  if (!dir) { console.log('nsw skipped: set NSW_DIR to the folder with the two Open Data Hub CSV files'); return; }
+  const {createReadStream} = await import('node:fs'), {createInterface} = await import('node:readline');
+  const lines = async function* (f) { for await (const l of createInterface({input: createReadStream(path.join(dir, f))})) if (l) yield csvRows(l + '\n')[0] || l.split(','); };
+  const st = new Map(); let H = null;
+  for await (const r of lines('road_traffic_counts_station_reference.csv')) { if (!H) { H = Object.fromEntries(r.map((k, i) => [k, i])); continue; }
+    const lat = +r[H.wgs84_latitude], lng = +r[H.wgs84_longitude]; if (!(lat > -38 && lat < -28 && lng > 140 && lng < 154)) continue;   // inside New South Wales and the ACT
+    st.set(r[H.station_key], [lat, lng]); }
+  // station-year -> two-way counts for heavy and for all vehicles
+  const hv = new Map(), all = new Map(); H = null;
+  for await (const r of lines('road_traffic_counts_yearly_summary.csv')) { if (!H) { H = Object.fromEntries(r.map((k, i) => [k, i])); continue; }
+    if (r[H.period] !== 'ALL DAYS' || r[H.partial_year] !== 'false') continue;
+    const c = r[H.classification_type], m = c === 'HEAVY VEHICLES' ? hv : c === 'ALL VEHICLES' || c === 'UNCLASSIFIED' ? all : null; if (!m) continue;
+    const k = r[H.station_key] + '|' + r[H.year], o = m.get(k) || m.set(k, {}).get(k), d = r[H.traffic_direction_name], u = r[H.updated_on];
+    if (!o[d] || u > o[d].u) o[d] = {v: +r[H.traffic_count], u}; }   // the file can hold more than one version of a record: keep the latest
+  const two = o => o['PRESCRIBED AND COUNTER'] ? o['PRESCRIBED AND COUNTER'].v : o.PRESCRIBED && o.COUNTER ? o.PRESCRIBED.v + o.COUNTER.v : null;
+  const latest = new Map(); let bad = 0;
+  for (const [k, o] of hv) { const [key, y] = k.split('|'), v = two(o), year = +y; if (v == null || year < 2010 || !st.has(key)) continue;
+    const a = all.get(k), t = a && two(a); if (!(v > 0) || (t > 0 && v / t > 0.6)) { bad++; continue; }
+    const p = latest.get(key); if (!p || year > p.year) latest.set(key, {v, year}); }
+  const rows = [...latest].map(([key, {v, year}]) => { const [lat, lng] = st.get(key); return [+lat.toFixed(4), +lng.toFixed(4), Math.round(v), year]; });
+  if (rows.length < 300) throw new Error('NSW files format changed: ' + rows.length + ' stations read');
+  const ys = rows.map(r => r[3]).sort((a, b) => a - b);
+  console.log('New South Wales', rows.length, 'stations,', bad, 'bad station-years dropped, years', ys[0], 'to', ys.at(-1), ', median', ys[ys.length >> 1]);
+  save('oceania', 'nsw', 'Transport for NSW traffic volume counts, Open Data Hub (Creative Commons Attribution)', rows);
+}
+
+const ALL = {de: germany, gb: greatBritain, us: unitedStates, qld: queensland, vic: victoria, nz: newZealand, nsw: newSouthWales};
 const pick = process.argv.slice(3);
 for (const k of pick.length ? pick : Object.keys(ALL)) { if (!ALL[k]) throw new Error('unknown source ' + k); await ALL[k](); }

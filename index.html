@@ -304,7 +304,7 @@ pre{background:var(--soft);border-radius:8px;padding:10px;font-size:12.5px;overf
     <label class="btn">Load charger CSV<input type="file" id="chgFile" accept=".csv,text/csv" hidden></label>
     <div id="chgInfo"></div>
     <h3>Add truck traffic counts</h3>
-    <p class="note">Trucks per day at points on the road: your own counts, a road authority's open traffic data, or toll or fleet figures a partner lets you use. They drive the Truck traffic weight in the Mix tab. Open counts come with the map data for Germany, Great Britain, the United States, Queensland, Victoria and New Zealand, and are listed below once you open those regions. None come with India: the figures we checked there are not openly licensed. Only load data you have permission to use.</p>
+    <p class="note">Trucks per day at points on the road: your own counts, a road authority's open traffic data, or toll or fleet figures a partner lets you use. They drive the Truck traffic weight in the Mix tab. Open counts come with the map data for Germany, Great Britain, the United States, Queensland, New South Wales, Victoria and New Zealand, and are listed below once you open those regions. None come with India: the figures we checked there are not openly licensed. Only load data you have permission to use.</p>
     <div class="row"><label class="btn">Load counts CSV<input type="file" id="cntFile" accept=".csv,text/csv" hidden></label><button class="btn" id="cntSample">Try made-up counts</button></div>
 <pre>lat,lng,trucks_per_day,name
 22.3072,73.1812,8400,Vadodara bypass
@@ -323,7 +323,7 @@ pre{background:var(--soft);border-radius:8px;padding:10px;font-size:12.5px;overf
     <p class="note">Where no count lies within 30 km, Truck traffic is left out of that hexagon and the other weights share its score.</p>
     <p class="note">The score is the weighted average × 100. Open-data demand is a proxy: fuel stations count 1, rest areas 3, truck parking 4. Your own CSV replaces or blends with it, measured in truck-hours.</p>
     <h3>Sources and licences</h3>
-    <p class="note">Map points and the highway networks for India, Europe, North America, and Australia and New Zealand: © OpenStreetMap contributors, ODbL 1.0 (openstreetmap.org/copyright). Basemap and cities: Natural Earth, public domain. Routing runs in your browser on that highway network. Live basemap tiles, where available: OpenFreeMap, built from OpenStreetMap. Truck traffic counts that come with the map data: Germany, Bundesanstalt für Straßenwesen (BASt) automatic counting stations, CC BY 4.0, heavy vehicles per day from the latest year each station has; Great Britain, Department for Transport road traffic statistics, all HGVs on major roads, contains public sector information licensed under the Open Government Licence v3.0; United States, FHWA Highway Performance Monitoring System, public domain, truck AADT on Interstates and freeways; Queensland, Department of Transport and Main Roads traffic census, CC BY 4.0; Victoria, Department of Transport and Planning annual average daily traffic 2019, CC BY 4.0; New Zealand, NZ Transport Agency Waka Kotahi state highway traffic monitoring sites, CC BY 4.0. Outside Germany, counts are averaged per hexagon. Hexagon grid: H3 (Apache 2.0). Map engine: MapLibre GL JS (BSD-3-Clause).</p>
+    <p class="note">Map points and the highway networks for India, Europe, North America, and Australia and New Zealand: © OpenStreetMap contributors, ODbL 1.0 (openstreetmap.org/copyright). Basemap and cities: Natural Earth, public domain. Routing runs in your browser on that highway network. Live basemap tiles, where available: OpenFreeMap, built from OpenStreetMap. Truck traffic counts that come with the map data: Germany, Bundesanstalt für Straßenwesen (BASt) automatic counting stations, CC BY 4.0, heavy vehicles per day from the latest year each station has; Great Britain, Department for Transport road traffic statistics, all HGVs on major roads, contains public sector information licensed under the Open Government Licence v3.0; United States, FHWA Highway Performance Monitoring System, public domain, truck AADT on Interstates and freeways; Queensland, Department of Transport and Main Roads traffic census, CC BY 4.0; New South Wales, Transport for NSW traffic volume counts (Open Data Hub), Creative Commons Attribution, heavy vehicles at each station's latest full year since 2010; Victoria, Department of Transport and Planning annual average daily traffic 2019, CC BY 4.0; New Zealand, NZ Transport Agency Waka Kotahi state highway traffic monitoring sites, CC BY 4.0. Outside Germany, counts are averaged per hexagon. Hexagon grid: H3 (Apache 2.0). Map engine: MapLibre GL JS (BSD-3-Clause).</p>
   </section>
 </aside>
 
@@ -394,7 +394,7 @@ function inPoly(lng, lat, poly) { let c = false; for (let i = 0, j = poly.length
 // bucket grid for nearest-neighbour lookups (0.5 degree cells, number keys)
 function Grid(){ this.b = new Map(); }
 const gk = (y, x) => (y + 200) * 1000 + x + 400;   // y = floor(lat*2) in -180..180, x = floor(lng*2) in -360..360
-Grid.prototype.add = function(lat, lng, v){ const k = gk(Math.floor(lat*2), Math.floor(lng*2)); (this.b.get(k) || this.b.set(k, []).get(k)).push([lat, lng, v]); };
+Grid.prototype.add = function(lat, lng, v, y){ const k = gk(Math.floor(lat*2), Math.floor(lng*2)); (this.b.get(k) || this.b.set(k, []).get(k)).push(y ? [lat, lng, v, y] : [lat, lng, v]); };
 Grid.prototype.near = function(lat, lng, maxRing = 6){ const by = Math.floor(lat*2), bx = Math.floor(lng*2), cl = Math.cos(rad(lat)); let best = null, b2 = Infinity;
   // compare by flat-map distance (cheap), then measure the winner properly
   const look = (y, x) => { const a = this.b.get(gk(y, x)); if (a) for (const p of a) { const dy = p[0] - lat, dx = (p[1] - lng) * cl, d2 = dy*dy + dx*dx; if (d2 < b2) { b2 = d2; best = p; } } };
@@ -411,7 +411,7 @@ const FACTORS = [
   {k:'C', name:'Corridor load', d:'Kilometres of major highway passing through, weighted by road class.'},
   {k:'G', name:'Grid reach', d:'How close the nearest substation is, and how high its voltage.'},
   {k:'P', name:'Service gap', d:'How far the nearest existing charger is. Far away means an unserved gap.'},
-  {k:'T', name:'Truck traffic', d:'Trucks per day from traffic counts: open counts that come with the data for Germany, Great Britain, the United States, Queensland, Victoria and New Zealand, plus any you load in the Data tab. Hexagons with no count within 30 km leave it out.'}];
+  {k:'T', name:'Truck traffic', d:'Trucks per day from traffic counts: open counts that come with the data for Germany, Great Britain, the United States, Queensland, New South Wales, Victoria and New Zealand, plus any you load in the Data tab. Hexagons with no count within 30 km leave it out.'}];
 const PRESETS = {'Balanced':{D:6,C:5,G:5,P:4,T:5}, 'Demand first':{D:10,C:6,G:2,P:2,T:8}, 'Grid-ready':{D:4,C:3,G:10,P:3,T:3}, 'Fill the gaps':{D:4,C:6,G:3,P:10,T:4}};
 const TOPS = [[100,'All scored'],[30,'Top 30%'],[15,'Top 15%'],[7,'Top 7%'],[3,'Top 3%']];
 const LAYERS = [['hex','Score hexagons',null],['corr','Highway corridors','#8c7a5b'],['stops','Truck stops and parking','#0f766e'],['fuel','Fuel stations','#8a8f98'],['sub','Substations','#2563eb'],['chg','Existing chargers','#0891b2'],['csv','My stop data','#c2410c'],['cnt','Traffic counts','#7c3aed']];
@@ -433,7 +433,7 @@ let cells = new Map(), ranked = [], selected = null, csvRows = [], liveOK = fals
 let counts = [], openCnt = [], cntAll = [], cntGrid = new Grid();   // [lat,lng,trucksPerDay,name]: the user's counts, open counts that came with a region, and both together
 let cmpOpen = false;   // Shortlist comparison table shown
 const openCntSrc = [];   // [{region, sources, n}] for the Data tab and the credits
-function rebuildCnt() { cntAll = openCnt.concat(counts); cntGrid = new Grid(); for (const r of cntAll) cntGrid.add(r[0], r[1], r[2]); }
+function rebuildCnt() { cntAll = openCnt.concat(counts); cntGrid = new Grid(); for (const r of cntAll) cntGrid.add(r[0], r[1], r[2], r[4]); }
 let tool = 'inspect';
 
 // ---------- data model ----------
@@ -532,7 +532,7 @@ async function loadRegionsInView() {   // loads a bundled region the first time 
     }
     if (d.counts && d.counts.rows.length) {   // open truck counts that come with the region: [dLat, dLng, trucks/day, source] in 1e-4 degrees
       const c = d.counts.rows; let la = 0, ln = 0, n = 0;
-      for (let i = 0; i < c.length; i += 4) { la += c[i]; ln += c[i+1]; openCnt.push([la / 1e4, ln / 1e4, c[i+2], d.counts.sources[c[i+3]] || '']); n++; }
+      for (let i = 0; i < c.length; i += 4) { la += c[i]; ln += c[i+1]; openCnt.push([la / 1e4, ln / 1e4, c[i+2], d.counts.sources[c[i+3]] || '', d.counts.years ? d.counts.years[n] || 0 : 0]); n++; }   // last: year of the count, 0 if the source does not say
       openCntSrc.push({region:r.name, sources:d.counts.sources, n}); rebuildCnt(); refreshCnt(); renderOpenCnt(); renderCntState();
     }
     loadedRegions.push({name:r.name, built:d.built, note:d.note});
@@ -618,9 +618,10 @@ function* computeSteps() {
     c.G = s ? Math.exp(-s.d / 20) * voltF(s.p[2]) : 0;
     const g = chgGrid.near(lat, lng, 8); c.chgKm = g ? g.d : null;
     c.P = hasChg ? (g ? 1 - Math.exp(-g.d / 40) : 1) : 1;
-    c.trk = null; c.trkN = 0; c.trkKm = null;
+    c.trk = null; c.trkN = 0; c.trkKm = null; c.trkY = null;
     c.reg = regionOf(lat, lng);
-    if (cntAll.length) { const near = cntGrid.within(lat, lng, 30); if (near.length) { let sw = 0, sv = 0, dmin = Infinity; for (const p of near) { const d = km(lat, lng, p[0], p[1]), q = 1 / Math.max(1, d) ** 2; dmin = Math.min(dmin, d); sw += q; sv += p[2] * q; } c.trk = sv / sw; c.trkN = near.length; c.trkKm = dmin; } }
+    if (cntAll.length) { const near = cntGrid.within(lat, lng, 30); if (near.length) { let sw = 0, sv = 0, dmin = Infinity; for (const p of near) { const d = km(lat, lng, p[0], p[1]), q = 1 / Math.max(1, d) ** 2; dmin = Math.min(dmin, d); sw += q; sv += p[2] * q; } c.trk = sv / sw; c.trkN = near.length; c.trkKm = dmin;
+      if (near.every(p => p[3])) { let a = 9999, b = 0; for (const p of near) { a = Math.min(a, p[3]); b = Math.max(b, p[3]); } c.trkY = a === b ? String(a) : a + '–' + b; } } }   // years shown only when every count nearby has one
   }
   const useCsv = csvRows.length && S.src !== 'proxy', groups = new Map();
   for (const c of list) (groups.get(c.reg) || groups.set(c.reg, []).get(c.reg)).push(c);
@@ -698,7 +699,7 @@ function buildReport(c, img) {
     C: `${fmt(c.road, 1)} km of major highway, weighted by class`,
     G: c.subKm == null ? 'No substation found within reach' : `${fmt(c.subKm, 1)} km to a ${c.subKv ? c.subKv + ' kV substation' : 'substation of unknown voltage'}`,
     P: c.chgKm == null ? 'No public charger found' : `${fmt(c.chgKm, 1)} km to the nearest public charger`,
-    T: c.trk != null ? `about ${fmt(c.trk)} trucks/day from ${c.trkN} count${c.trkN === 1 ? '' : 's'} within 30 km` : cntAll.length ? 'No traffic count within 30 km, so left out' : 'No traffic counts here, so left out'};
+    T: c.trk != null ? `about ${fmt(c.trk)} trucks/day from ${c.trkN} count${c.trkN === 1 ? '' : 's'} within 30 km${c.trkY ? `, counted ${c.trkY}` : ''}` : cntAll.length ? 'No traffic count within 30 km, so left out' : 'No traffic counts here, so left out'};
   const resName = {4:'Regional', 5:'District', 6:'Town'}[S.res], topPct = Math.max(1, Math.ceil(100 * c.rank / c.of));
   const link = shareUrl();
   el.innerHTML = `<div class="bar-r"><span class="note" style="margin-right:auto">${inFrame ? 'Printing may be blocked in this preview. <a href="' + esc(link) + '&report" target="_blank" rel="noopener">Open on the public site</a> to print.' : 'Your browser can save this page as a PDF.'}</span><button class="btn" id="rpLink">Copy link</button><button class="btn primary" id="rpPrint">Print or save as PDF</button><button class="btn" id="rpClose">Close</button></div>
@@ -891,7 +892,7 @@ function refreshInspect() {
    <dt>Chargers already here</dt><dd class="num">${c.chg}</dd></dl>
    <h3>Nearby</h3><dl>
    <dt>Nearest substation</dt><dd class="num">${c.subKm == null ? 'none found' : fmt(c.subKm, 1) + ' km' + (c.subKv ? ' · ' + c.subKv + ' kV' : ' · voltage unknown')}</dd>
-   <dt>Nearest public charger</dt><dd class="num">${c.chgKm == null ? 'none found' : fmt(c.chgKm, 1) + ' km'}</dd>${cntAll.length ? `<dt>Truck traffic</dt><dd class="num">${c.trk == null ? 'no count within 30 km' : fmt(c.trk) + ' trucks/day'}</dd>` : ''}</dl>
+   <dt>Nearest public charger</dt><dd class="num">${c.chgKm == null ? 'none found' : fmt(c.chgKm, 1) + ' km'}</dd>${cntAll.length ? `<dt>Truck traffic</dt><dd class="num">${c.trk == null ? 'no count within 30 km' : fmt(c.trk) + ' trucks/day' + (c.trkY ? ` (counted ${c.trkY})` : '')}</dd>` : ''}</dl>
    <p class="note" style="margin-top:12px">Open data is incomplete in places. Check the site on the ground before committing.</p>`;
   $('#pinBtn').onclick = () => { togglePin(c); refreshInspect(); };
   const tg = $('#tGo'); if (tg) tg.onclick = () => { tab('data'); $('#cntFile').closest('.row').scrollIntoView({block:'center', behavior:'smooth'}); };
@@ -1201,7 +1202,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#report
   window.__volthaul = {get map() { return map; }, get ranked() { return ranked; }, exports: {csv: toCsv, kml: toKml, geojson: toGeo}};   // read-only handle for tools/smoke.mjs
   map = new maplibregl.Map({container:'map', style:liveOK ? liveStyle() : offlineStyle(), center:hashView ? hashView.center : sharedSite ? h3.cellToLatLng(sharedSite).reverse() : [80.5, 22.5], zoom:hashView ? hashView.zoom : sharedSite ? S.res + 3 : narrow.matches ? 3.4 : 4.1, attributionControl:false, maxPitch:0, dragRotate:false});
   map.touchZoomRotate.disableRotation();
-  map.addControl(new maplibregl.AttributionControl({compact:true, customAttribution:'Points © OpenStreetMap contributors (ODbL) · Natural Earth · Truck counts: BASt, DfT (OGL v3.0), FHWA HPMS, TMR Queensland, DTP Victoria, NZTA' + (liveOK ? ' · OpenFreeMap' : '')}), 'bottom-right');
+  map.addControl(new maplibregl.AttributionControl({compact:true, customAttribution:'Points © OpenStreetMap contributors (ODbL) · Natural Earth · Truck counts: BASt, DfT (OGL v3.0), FHWA HPMS, TMR Queensland, TfNSW, DTP Victoria, NZTA' + (liveOK ? ' · OpenFreeMap' : '')}), 'bottom-right');
   map.addControl(new maplibregl.NavigationControl({showCompass:false}), 'bottom-right');
   map.on('style.load', addOverlay);
   map.once('style.load', () => setTimeout(() => { $('#boot').classList.add('gone'); drawLabels(); banner(); if (narrow.matches) $('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'); }, 50));
