@@ -260,6 +260,7 @@ pre{background:var(--soft);border-radius:8px;padding:10px;font-size:12.5px;overf
       <option value="5">District, about 250 km² each</option>
       <option value="6">Town, about 36 km² each</option>
     </select>
+    <p class="note" style="margin-top:6px">Town is the best size for final picks. <button class="link" id="howGo">How well does it work?</button></p>
     <h3>Demand comes from</h3>
     <div class="chips" id="demandSrc"></div>
     <p class="note" id="demandNote"></p>
@@ -328,6 +329,15 @@ pre{background:var(--soft);border-radius:8px;padding:10px;font-size:12.5px;overf
     </dl>
     <p class="note">Where no count lies within 30 km, Truck traffic is left out of that hexagon and the other weights share its score.</p>
     <p class="note">The score is the weighted average × 100. Open-data demand is a proxy: fuel stations count 1, rest areas 3, truck parking 4. Your own CSV replaces or blends with it, measured in truck-hours.</p>
+    <h3 id="howWell">How well does it work?</h3>
+    <p class="note">We checked the scores against places in Europe where truck chargers already exist: 199 hexagons, each compared with the other scored hexagons in its own country.</p>
+    <dl style="font-size:13.5px;margin-bottom:10px">
+      <dt>Hexagons a charger site outscores, on average</dt><dd class="num">82% (chance: 50%)</dd>
+      <dt>Charger sites in the top 30%</dt><dd class="num">79% (chance: 30%)</dd>
+      <dt>Charger sites in the top 15%</dt><dd class="num">58% (chance: 15%)</dd>
+    </dl>
+    <p class="note"><b>Use it to narrow down, not to pick a winner.</b> About one real charger site in five falls outside the top 30%. For final picks, set the hexagon size to Town: there the score clearly beats simply counting fuel stations, and at District size it doesn't.</p>
+    <p class="note">This shows agreement with where companies have built, not that those sites make money. It covers only chargers near highways that OpenStreetMap volunteers have tagged for trucks, and India is not tested. Balanced weights, District size, December 2026 data. Service gap is left out, because it marks a place down for already having a charger.</p>
     <h3>Sources and licences</h3>
     <p class="note">Map points and the highway networks for India, Europe, North America, and Australia and New Zealand: © OpenStreetMap contributors, ODbL 1.0 (openstreetmap.org/copyright). Basemap and cities: Natural Earth, public domain. Routing runs in your browser on that highway network. Live basemap tiles, where available: OpenFreeMap, built from OpenStreetMap. Truck traffic counts that come with the map data: Germany, Bundesanstalt für Straßenwesen (BASt) automatic counting stations, CC BY 4.0, heavy vehicles per day from the latest year each station has; Great Britain, Department for Transport road traffic statistics, all HGVs on major roads, contains public sector information licensed under the Open Government Licence v3.0; United States, FHWA Highway Performance Monitoring System, public domain, truck AADT on Interstates and freeways; Queensland, Department of Transport and Main Roads traffic census, CC BY 4.0; New South Wales, Transport for NSW traffic volume counts (Open Data Hub), Creative Commons Attribution, heavy vehicles at each station's latest full year since 2010; Victoria, Department of Transport and Planning annual average daily traffic 2019, CC BY 4.0; New Zealand, NZ Transport Agency Waka Kotahi state highway traffic monitoring sites, CC BY 4.0. Outside Germany, counts are averaged per hexagon. Hexagon grid: H3 (Apache 2.0). Map engine: MapLibre GL JS (BSD-3-Clause).</p>
   </section>
@@ -909,6 +919,7 @@ function renderCntState() {
 $('#p-mix').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.id === 'shareBtn') { copy(shareUrl(), 'Link'); return; }
+  if (t.id === 'howGo') { tab('data'); $('#howWell').scrollIntoView({block:'start', behavior:'smooth'}); return; }
   if (t.id === 'hideWelcome') { S.welcome = 0; save(); renderMix(); return; }
   if (t.dataset.v != null) { const v = t.dataset.v; if (v === '*' && S.vs && !presetOf(S.vs)) return; setSecond(!v ? null : v === '*' ? {...S.w} : {...PRESETS[v]}); const b = $(`#vsPick [data-v="${v}"]`); if (b) b.focus(); return; }
   if (t.id === 'vsSwap') { const a = S.w; S.w = S.vs; setSecond(a); const b = $('#vsSwap'); if (b) b.focus(); return; }

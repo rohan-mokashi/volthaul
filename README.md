@@ -37,6 +37,25 @@
 - **Offline**: after one visit, the app and every region you have opened reload with no signal (a service worker, `sw.js`, keeps them). Online it always fetches the latest version first. On a phone you can add it to the home screen.
 - **Phones**: the panel becomes a bottom sheet. Tap the bar on top to lower it; picking a map tool lowers it for you.
 
+## How well does it work?
+
+We checked the scores against places in Europe where truck chargers already exist: 199 District hexagons, each compared with the other scored hexagons in its own country, using the Balanced weights and the December 2026 data.
+
+| | Volthaul | Pure chance |
+|---|---|---|
+| Hexagons a charger site outscores, on average | 82% | 50% |
+| Charger sites in the top 30% | 79% | 30% |
+| Charger sites in the top 15% | 58% | 15% |
+| Charger sites in the top 3% | 21% | 3% |
+
+- **Use it to narrow down, not to pick a winner.** About one real charger site in five falls outside the top 30%.
+- **Use the Town hexagon size for final picks.** There the score beats simply counting fuel stations by about 4.5 points. At District size the two are too close to call.
+- All four presets come within a point of each other on this test. About half the sites are in Germany; the other countries do just as well.
+
+What it doesn't show: that those sites make money, or how well the scores work in India, which has too few truck chargers on the map to test. It covers only chargers near highways that OpenStreetMap volunteers have tagged for trucks. Service gap is left out, because it marks a place down for already having a charger, so that factor is untested.
+
+To repeat it: `node tools/backtest.mjs ne_50m_admin_0_countries.geojson` (add `6` for Town size), with the countries file from [Refreshing the bundled data](#refreshing-the-bundled-data).
+
 ## Run it locally
 
 Needs Node.js (any recent version) and an internet connection for the map libraries.
@@ -92,7 +111,7 @@ Both builders keep every junction so the app can route on the network, bridge sh
 - `data/base.js`: offline basemap (loaded only when the live basemap is unreachable)
 - `og.png`: the picture shown when a link to the site is shared
 - `vercel.json`: lets browsers cache the data files on the public site
-- `tools/`: data builders, local server, smoke test and screenshot script
+- `tools/`: data builders, local server, smoke test, score check (`backtest.mjs`) and screenshot script
 - `THIRD-PARTY-NOTICES.md`: licences for libraries and data
 
 ## Licence
