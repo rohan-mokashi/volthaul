@@ -19,6 +19,7 @@
 - **Score mix**: every hexagon touching a highway or truck stop gets a 0 to 100 siting score from up to five factors: dwell demand, corridor load, grid reach, service gap and truck traffic. Drag the weights or pick a preset. The map updates as you drag.
 - **Regions**: India loads with the page. Europe, North America (the US, Canada and Mexico) and Australia with New Zealand load the first time you move the map there, or click their names in the Data tab. Scores are ranked within each region, so Europe's dense motorway network doesn't push India's sites down the list. Outside India, chargers are only those tagged for trucks, substations are the transmission grid (33 kV and up), and points more than about 15 km from a highway are left out, which keeps the downloads to 3.8 MB for Europe, 2.8 MB for North America and 0.4 MB for Australia and New Zealand.
 - **Best in this view**: the Mix tab lists the five highest-scoring hexagons in the part of the map you can see. It updates as you move the map or change weights; pick one to inspect it.
+- **Compare two mixes**: in the Mix tab, pick a second set of weights (a preset, or your own). The map then shows which hexagons make your Top-% cut under both mixes and which only under one, and the list shows the sites in view that hold up best, ordered by the worse of their two ranks. Inspect, the site report, the shortlist table, exports and shared links (`&vs=4-3-10-3-3`) carry the second mix too. Lasso and Range chain keep using the first.
 - **Inspect**: click a hexagon to see its score, rank in its region, each factor's share, what's inside it, and its distance to the nearest substation and charger.
 - **Lasso** (key 2): draw round an area to get totals and its best five sites.
 - **Measure** (key 3): straight-line distance.
@@ -48,7 +49,7 @@ Then open http://localhost:5173. Opened as a Claude artifact, the same app runs 
 
 ## Checks
 
-Every push runs [`tools/smoke.mjs`](tools/smoke.mjs) on GitHub Actions: it opens the app in headless Chrome and checks that India loads and scores, a shared link restores its scenario and opens the site report, made-up traffic counts load, and there are no script errors. To run it yourself: `cd tools`, `npm install` (once), then `node smoke.mjs` from the project folder, or `node tools/smoke.mjs https://volthaul.vercel.app/` to test the live site.
+Every push runs [`tools/smoke.mjs`](tools/smoke.mjs) on GitHub Actions: it opens the app in headless Chrome and checks that India loads and scores, a shared link restores its scenario and opens the site report, made-up traffic counts load, comparing two mixes sorts every hexagon correctly, and there are no script errors. The three parts can run side by side with `--part=basics`, `--part=regions` and `--part=offline`. To run it yourself: `cd tools`, `npm install` (once), then `node smoke.mjs` from the project folder, or `node tools/smoke.mjs https://volthaul.vercel.app/` to test the live site.
 
 ## Updating the public site
 

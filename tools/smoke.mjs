@@ -2,14 +2,21 @@
 // regions when the map moves there (ranked separately from India), with no script errors.
 // node tools/smoke.mjs            (serves the folder itself)
 // node tools/smoke.mjs <url>      (tests a deployed copy instead)
+// Add --part=basics, --part=regions or --part=offline to run one part; the three can run at the same time.
 import {serve, launch, openApp, scoredCount, settle} from './browser.mjs';
 
-const base = process.argv[2] || await serve(5174);
+const PARTS = ['basics', 'regions', 'offline'], args = process.argv.slice(2);
+const part = args.find(a => a.startsWith('--part='))?.slice(7), url = args.find(a => !a.startsWith('--'));
+if (part && !PARTS.includes(part)) { console.error('Unknown part. Use one of: ' + PARTS.join(', ')); process.exit(2); }
+const want = p => !part || part === p;
+const base = url || await serve(5174 + PARTS.indexOf(part) + 1);
 const browser = await launch();
 let failed = 0;
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failed++; };
+const errors = [];
 try {
-  const {page, errors} = await openApp(browser, base);
+  if (want('basics')) {
+  const {page, errors: first} = await openApp(browser, base); errors.push(first);
   const n = await scoredCount(page);
   check(n > 1000, `India loads and scores hexagons (${n})`);
 
@@ -36,7 +43,10 @@ try {
   check(st.report.length > 0, `shared link opens the site report (${st.report})`);
   check(st.img, 'site report has a map picture');
 
-  await shared.page.close();
+  await shared.page.close(); errors.push(shared.errors);
+  }
+
+  if (want('regions')) {
 
   // regions: open in India, then move to Europe, North America and Oceania; each loads once and keeps its own ranking
   const reg = await openApp(browser, base);
@@ -94,14 +104,39 @@ try {
     return !!(m.getLayer('hex') && m.getLayer('corr-europe') && m.getLayer('corr-na') && m.getLayer('corr-oceania'));
   });
   check(themed, 'switching light/dark keeps the score and highway layers');
-  await reg.page.close();
+  // a second mix: every hexagon is sorted into both / first only / second only by its rank in its own region
+  const vs = await reg.page.evaluate(async () => {
+    const tap = async s => { document.querySelector(s).click(); await new Promise(r => setTimeout(r, 400)); };
+    await tap('[data-tab=mix]'); await tap('#presets [data-p="Demand first"]'); await tap('#tops [data-t="15"]'); await tap('#vsPick [data-v="Grid-ready"]');
+    const A = {D:10,C:6,G:2,P:2,T:8}, B = {D:4,C:3,G:10,P:3,T:3}, all = window.__volthaul.ranked, by = {}, count = [0, 0, 0, 0];
+    const score = (c, w) => { let n = 0, d = 0; for (const k of 'DCGPT') if (c[k] != null) { n += w[k] * c[k]; d += w[k]; } return n / d; };
+    for (const c of all) (by[c.reg] ||= []).push(c);
+    let wrong = 0;
+    for (const g of Object.values(by)) {
+      const cut = Math.ceil(g.length * .15), kth = w => g.map(c => score(c, w)).sort((a, b) => b - a)[cut - 1], ka = kth(A), kb = kth(B);
+      for (const c of g) { count[c.k]++; for (const [w, bit, k] of [[A, 1, ka], [B, 2, kb]]) { const d = score(c, w) - k; if (Math.abs(d) > 1e-9 && (d > 0) !== !!(c.k & bit)) wrong++; } }   // ties at the cut may fall either way
+    }
+    const listed = [...document.querySelectorAll('#vsInfo .num')].map(e => +e.textContent.replace(/,/g, '')), link = /&vs=4-3-10-3-3/.test(location.hash);
+    await tap('#vsPick [data-v=""]');
+    return {regions: Object.keys(by).length, wrong, count, link, listed: listed.join() === [count[3], count[1], count[2]].join(), off: !/vs=/.test(location.hash) && !document.querySelector('#legScore').hidden};
+  });
+  check(vs.regions === 4 && !vs.wrong && vs.count.every(n => n > 0) && vs.link && vs.listed && vs.off, `a second mix sorts every hexagon by where it ranks under each (${vs.count[3]} in both, ${vs.count[1]} and ${vs.count[2]} in one${vs.wrong ? ', ' + vs.wrong + ' wrong' : ''})`);
+  await reg.page.close(); errors.push(reg.errors);
+  }
+
+  if (want('basics')) {
+  // a link with a second mix turns the comparison on
+  const two = await openApp(browser, base + '#at-2147-7904-z70&mix=10-6-2-2-8&top=15&hex=5&vs=4-3-10-3-3', {settings: null});
+  const twoOk = await two.page.evaluate(() => document.querySelector('#vsPick [aria-pressed=true]').textContent + ', ' + document.querySelector('#bestHead').textContent);
+  check(twoOk === 'Grid-ready, Best under both, in this view', 'a shared link restores the second mix (' + twoOk + ')');
+  await two.page.close(); errors.push(two.errors);
 
   // the Mix tab lists the best sites in view, best first, and each one opens in Inspect
   const bv = await openApp(browser, base);
   await bv.page.waitForFunction(() => document.querySelectorAll('#bestMix .bestGo').length === 5, {timeout: 120000}).catch(() => {});
   const bestOk = await bv.page.evaluate(async () => { const bs = [...document.querySelectorAll('#bestMix .bestGo')]; if (bs.length !== 5) return 'listed ' + bs.length; const r = window.__volthaul.ranked, sc = bs.map(b => r.find(c => c.h === b.dataset.h).s); if (sc.some((v, i) => i && sc[i - 1] < v)) return 'not in order'; bs[0].click(); await new Promise(r => setTimeout(r, 400)); return document.querySelector('#tab-inspect').getAttribute('aria-selected') === 'true' && document.querySelector('#p-inspect h2').textContent === bs[0].textContent ? 'ok' : 'did not open'; });
   check(bestOk === 'ok', 'Best in this view lists five sites in order and opens them (' + bestOk + ')');
-  await bv.page.close(); errors.push(...bv.errors);
+  await bv.page.close(); errors.push(bv.errors);
 
   // keyboard only: focus the map, press Enter, and the nearest scored hexagon opens in Inspect
   const kb = await openApp(browser, base + '#at-1900-7300-z70');
@@ -109,8 +144,10 @@ try {
   await kb.page.focus('.maplibregl-canvas'); await kb.page.keyboard.press('Enter'); await settle(kb.page, 600);
   const kbOk = await kb.page.evaluate(() => document.querySelector('#tab-inspect').getAttribute('aria-selected') === 'true' && /score \d+/.test(document.querySelector('#toast').textContent) && !!document.querySelector('#p-inspect .big'));
   check(kbOk, 'keyboard: Enter on the map inspects the nearest scored hexagon');
-  await kb.page.close(); errors.push(...kb.errors);
+  await kb.page.close(); errors.push(kb.errors);
+  }
 
+  if (want('offline')) {
   // offline: after one online visit the app reloads with no network and still scores India and an opened region
   const off = await openApp(browser, base + '#at-5000-1000-z40');
   await off.page.waitForFunction(() => window.__volthaul.ranked.some(c => c.reg === 'europe'), {timeout: 120000});
@@ -122,9 +159,10 @@ try {
   await off.page.reload({waitUntil: 'load', timeout: 60000});
   const offline = await off.page.waitForFunction(() => { const r = window.__volthaul?.ranked || []; return r.some(c => c.reg === 'europe') && r.some(c => c.reg === 'india'); }, {timeout: 120000}).then(() => true, () => false);
   check(offline, 'works offline after one visit (India and an opened region reload with no network)');
-  await off.page.close();
+  await off.page.close(); errors.push(off.errors);
+  }
 
-  const all = [...errors, ...shared.errors, ...reg.errors, ...off.errors];
+  const all = errors.flat();
   check(!all.length, 'no script errors' + (all.length ? ': ' + all.join(' | ') : ''));
 } catch (e) { check(false, e.message); }
 await browser.close();

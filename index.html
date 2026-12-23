@@ -31,6 +31,7 @@
 :root{color-scheme:light dark;
  --bg:light-dark(#f6f5f0,#11151a);--panel:light-dark(#fffefb,#171c22);--ink:light-dark(#14181d,#e8ebee);--mute:light-dark(#5a626c,#9aa4ae);
  --line:light-dark(#dcd9d0,#2b333c);--soft:light-dark(#efede6,#1f262e);--accent:light-dark(#1d4ed8,#79a3ff);--accent-ink:light-dark(#fff,#0b1220);
+ --vs3:light-dark(#a3184f,#d6457f);--vs1:light-dark(#c97a10,#c98a1e);--vs2:light-dark(#2a86d0,#2f86c9);
  --land:light-dark(#ecebe4,#1b2128);--water:light-dark(#c8d7e1,#0b1015);--warn:light-dark(#9a3412,#fdba74);
  --shadow:0 1px 2px rgb(0 0 0/.08),0 8px 24px rgb(0 0 0/.12)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -128,6 +129,8 @@ pre{background:var(--soft);border-radius:8px;padding:10px;font-size:12.5px;overf
 .legs{list-style:none;padding:0;margin:8px 0 0;font-size:14px}
 .legs li{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:8px;padding:6px 0;border-top:1px solid var(--line);align-items:center}
 .best .bestGo{text-align:left;font-size:14px;padding:2px 0}.best b{font:600 17px/1 "Barlow Condensed",sans-serif}.best .note{grid-column:1/-1;margin:0}
+.vskey{list-style:none;margin:8px 0 0;padding:0;font-size:14px}.vskey li{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:8px;align-items:center;padding:3px 0}
+.hx{width:13px;height:13px;border-radius:3px;display:inline-block;flex:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .pin{width:24px;height:24px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font:700 13px/1 "Barlow Condensed",sans-serif;border:2px solid var(--panel);box-shadow:0 1px 4px rgb(0 0 0/.35)}
 .pin.gap{background:var(--warn)}
 /* legend, labels, toast, tooltip */
@@ -242,7 +245,10 @@ pre{background:var(--soft);border-radius:8px;padding:10px;font-size:12.5px;overf
     <h2>Score mix</h2>
     <p class="lede">Presets, or set each weight yourself.</p>
     <div class="chips" id="presets"></div>
-    <h3>Best in this view</h3>
+    <h3>Compare with a second mix</h3>
+    <div class="chips" id="vsPick"></div>
+    <div id="vsInfo" aria-live="polite"></div>
+    <h3 id="bestHead">Best in this view</h3>
     <ol class="legs best" id="bestMix" aria-live="polite"></ol>
     <h3>Weights</h3>
     <div id="weights"></div>
@@ -334,7 +340,7 @@ pre{background:var(--soft);border-radius:8px;padding:10px;font-size:12.5px;overf
   <button data-tool="chain" aria-pressed="false" title="Range chain: plan stops along a route (4)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="18" r="2.5"/><circle cx="12" cy="8" r="2.5"/><circle cx="19" cy="15" r="2.5"/><path d="M6.5 16l4-6M14 9.5l3.5 4"/></svg><span>Range chain</span></button>
 </nav>
 <div id="toolcard" role="dialog" aria-live="polite"></div>
-<div id="legend"><b>Siting score</b><div class="ramp"></div><div class="ends num"><span>0</span><span>50</span><span>100</span></div><div id="legendPts" style="margin-top:6px"></div></div>
+<div id="legend"><div id="legScore"><b>Siting score</b><div class="ramp"></div><div class="ends num"><span>0</span><span>50</span><span>100</span></div></div><div id="legVs" hidden></div><div id="legendPts" style="margin-top:6px"></div></div>
 <div id="tip" class="num"></div>
 <div id="toast" role="status"></div>
 <div id="report" role="dialog" aria-label="Site report"></div>
@@ -415,19 +421,22 @@ const FACTORS = [
 const PRESETS = {'Balanced':{D:6,C:5,G:5,P:4,T:5}, 'Demand first':{D:10,C:6,G:2,P:2,T:8}, 'Grid-ready':{D:4,C:3,G:10,P:3,T:3}, 'Fill the gaps':{D:4,C:6,G:3,P:10,T:4}};
 const TOPS = [[100,'All scored'],[30,'Top 30%'],[15,'Top 15%'],[7,'Top 7%'],[3,'Top 3%']];
 const LAYERS = [['hex','Score hexagons',null],['corr','Highway corridors','#8c7a5b'],['stops','Truck stops and parking','#0f766e'],['fuel','Fuel stations','#8a8f98'],['sub','Substations','#2563eb'],['chg','Existing chargers','#0891b2'],['csv','My stop data','#c2410c'],['cnt','Traffic counts','#7c3aed']];
-const S = Object.assign({w:{...PRESETS['Balanced']}, top:30, res:5, src:'proxy', layers:{hex:1,corr:1,stops:0,fuel:0,sub:0,chg:1,csv:1,cnt:1}, welcome:1}, store.get('vh.settings.v1', {}));
+const S = Object.assign({w:{...PRESETS['Balanced']}, top:30, res:5, src:'proxy', layers:{hex:1,corr:1,stops:0,fuel:0,sub:0,chg:1,csv:1,cnt:1}, welcome:1, vs:null}, store.get('vh.settings.v1', {}));   // vs: the weights of the second mix while comparing
 if (S.w.T == null) { const old = Object.values(PRESETS).find(p => ['D','C','G','P'].every(k => p[k] === S.w[k])); S.w = {...S.w, T:old ? old.T : 5}; }   // settings saved before Truck traffic existed
 if (S.layers.cnt == null) S.layers.cnt = 1;
 // shared scenario links: #at-<lat>-<lng>-z<zoom>&mix=D-C-G-P-T&top=30&hex=5&site=<hexagon id>[&report]
 const HASH = (() => { const o = {}; for (const kv of location.hash.slice(1).split('&')) { if (!kv) continue; const i = kv.indexOf('='); try { if (i > 0) o[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); else o[kv] = ''; } catch {} } return o; })();
 let sharedScenario = false;
-if (HASH.mix) { const v = HASH.mix.split('-').map(Number); if (v.length >= 4 && v.length <= 5 && v.every(x => Number.isInteger(x) && x >= 0 && x <= 10)) { S.w = {D:v[0], C:v[1], G:v[2], P:v[3], T:v[4] ?? S.w.T}; sharedScenario = true; } }
+const parseMix = str => { const v = String(str).split('-').map(Number); return v.length >= 4 && v.length <= 5 && v.every(x => Number.isInteger(x) && x >= 0 && x <= 10) ? v : null; };
+if (HASH.mix || HASH.vs) { const v = HASH.vs && parseMix(HASH.vs); S.vs = v ? {D:v[0], C:v[1], G:v[2], P:v[3], T:v[4] ?? 5} : null; if (v) sharedScenario = true; }   // a link without a second mix opens without one
+if (HASH.mix) { const v = parseMix(HASH.mix); if (v) { S.w = {D:v[0], C:v[1], G:v[2], P:v[3], T:v[4] ?? S.w.T}; sharedScenario = true; } }
 if (HASH.top && TOPS.some(([t]) => t === +HASH.top)) { S.top = +HASH.top; sharedScenario = true; }
 if (HASH.hex && [4,5,6].includes(+HASH.hex)) { S.res = +HASH.hex; sharedScenario = true; }
+if (S.vs && S.top >= 100) S.top = 30;   // comparing needs a cut-off
 const sharedSite = (() => { try { const h = HASH.site; return h && h3.isValidCell(h) && [4,5,6].includes(h3.getResolution(h)) ? h : null; } catch { return null; } })();
 if (sharedSite) S.res = h3.getResolution(sharedSite);
 const save = () => { store.set('vh.settings.v1', S); writeHash(); };
-const twOf = c => (S.w.D + S.w.C + S.w.G + S.w.P + (c.T == null ? 0 : S.w.T)) || 1;   // Truck traffic only counts where a count is near
+const twOf = (c, w = S.w) => (w.D + w.C + w.G + w.P + (c.T == null ? 0 : w.T)) || 1;   // Truck traffic only counts where a count is near
 let shortlist = store.get('vh.shortlist.v1', []);
 let cells = new Map(), ranked = [], selected = null, csvRows = [], liveOK = false, dark = false;
 let counts = [], openCnt = [], cntAll = [], cntGrid = new Grid();   // [lat,lng,trucksPerDay,name]: the user's counts, open counts that came with a region, and both together
@@ -634,14 +643,32 @@ function* computeSteps() {
   performance.mark('vh-binned'); rescore();
 }
 function rescore() {
-  const w = S.w;
-  for (const c of cells.values()) c.s = 100 * (w.D*c.D + w.C*c.C + w.G*c.G + w.P*c.P + (c.T == null ? 0 : w.T*c.T)) / twOf(c);
+  for (const c of cells.values()) c.s = scoreOf(c, S.w);
   ranked = [...cells.values()].sort((a, b) => b.s - a.s);
   const n = new Map(); for (const c of ranked) { const k = (n.get(c.reg) || 0) + 1; n.set(c.reg, k); c.rank = k; }   // rank within the region
-  for (const c of ranked) { c.of = n.get(c.reg); c.on = S.top >= 100 || c.rank <= Math.max(1, Math.ceil(c.of * S.top / 100)); }
+  for (const c of ranked) { c.of = n.get(c.reg); c.on = inTop(c.rank, c.of); }
+  rescoreSecond();
   cellGrid = new Grid(); for (const c of ranked) if (c.on) cellGrid.add(c.lat, c.lng, c);
-  paint(); if (cmpOpen) renderCompare();
+  paint(); renderVs(); if (cmpOpen) renderCompare();
 }
+const scoreOf = (c, w) => 100 * (w.D*c.D + w.C*c.C + w.G*c.G + w.P*c.P + (c.T == null ? 0 : w.T*c.T)) / twOf(c, w);
+const inTop = (rank, of) => S.top >= 100 || rank <= Math.max(1, Math.ceil(of * S.top / 100));
+// Second mix: s2 and rank2 as above; k is 3 in the top under both mixes, 1 only the first, 2 only the second, 0 neither.
+// Sites that hold up are listed by the worse of their two ranks, as a share of their region.
+let agreed = [], vsCount = [0, 0, 0, 0];
+function rescoreSecond() {
+  agreed = []; vsCount = [0, 0, 0, 0]; if (!S.vs) return;
+  for (const c of ranked) c.s2 = scoreOf(c, S.vs);
+  const n = new Map();
+  for (const c of [...ranked].sort((a, b) => b.s2 - a.s2)) { const k = (n.get(c.reg) || 0) + 1; n.set(c.reg, k); c.rank2 = k; c.k = (c.on ? 1 : 0) + (inTop(k, c.of) ? 2 : 0); vsCount[c.k]++; if (c.k === 3) agreed.push(c); }
+  const worst = c => Math.max(c.rank, c.rank2) / c.of;
+  agreed.sort((a, b) => worst(a) - worst(b) || (a.rank + a.rank2) / a.of - (b.rank + b.rank2) / b.of);
+}
+const shown = c => S.vs ? c.k > 0 : c.on;   // is the hexagon coloured on the map right now
+const sameMix = (a, b) => FACTORS.every(f => a[f.k] === b[f.k]);
+const presetOf = w => Object.keys(PRESETS).find(p => sameMix(PRESETS[p], w));
+const mixNames = () => [presetOf(S.w) || 'Your weights', presetOf(S.vs) || 'Saved weights'];
+const vsLabels = () => { const [a, b] = mixNames(); return {3:'Both mixes', 1:`Only ${a}`, 2:`Only ${b}`}; };
 let cellGrid = new Grid();
 
 // ---------- map ----------
@@ -659,9 +686,10 @@ const liveStyle = () => 'https://tiles.openfreemap.org/styles/' + (dark ? 'dark'
 async function probeLive() { try { const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 3500); const r = await fetch(liveStyle(), {signal: ctl.signal}); clearTimeout(t); return r.ok; } catch { return false; } }
 
 const hashView = (() => { const k = Object.keys(HASH).find(k => k.startsWith('at-')), m = k && /^at-(m?)(\d+)-(m?)(\d+)-z(\d+)$/.exec(k); return m ? {center:[(m[3] ? -1 : 1) * m[4] / 100, (m[1] ? -1 : 1) * m[2] / 100], zoom:m[5] / 10} : null; })();
+const vsHash = () => S.vs ? `&vs=${S.vs.D}-${S.vs.C}-${S.vs.G}-${S.vs.P}-${S.vs.T}` : '';
 const PUBLIC_URL = 'https://volthaul.vercel.app/';
 function shareHash() { const w = S.w, f = v => (v < 0 ? 'm' : '') + Math.round(Math.abs(v) * 100), c = map && map.getCenter();
-  return '#' + (c ? `at-${f(c.lat)}-${f(c.lng)}-z${Math.round(map.getZoom() * 10)}&` : '') + `mix=${w.D}-${w.C}-${w.G}-${w.P}-${w.T}&top=${S.top}&hex=${S.res}` + (selected ? '&site=' + selected : ''); }
+  return '#' + (c ? `at-${f(c.lat)}-${f(c.lng)}-z${Math.round(map.getZoom() * 10)}&` : '') + `mix=${w.D}-${w.C}-${w.G}-${w.P}-${w.T}&top=${S.top}&hex=${S.res}${vsHash()}` + (selected ? '&site=' + selected : ''); }
 function writeHash() { if (!map) return; try { history.replaceState(null, '', shareHash()); } catch {} }
 // inside an embedded preview the page's own address is not one other people can open, so links point at the public copy
 const shareUrl = (extra = '') => (inFrame || !/^https?:$/.test(location.protocol) ? PUBLIC_URL : location.origin + location.pathname) + shareHash() + extra;
@@ -708,12 +736,12 @@ function buildReport(c, img) {
     <div style="text-align:right"><div class="note">Siting score</div><div class="big num">${Math.round(c.s)}</div><div class="note num">#${fmt(c.rank)} of ${fmt(c.of)} scored in ${esc(regionName(c.reg))} · top ${topPct}%</div></div></div>
    <div class="rp-grid">
     <div>${img ? `<img class="rp-map" src="${img}" alt="Map of the site and its surroundings">` : '<div class="rp-map">Map image not available</div>'}
-     <p class="note" style="margin-top:4px">Outlined hexagon is the site. Colours show the siting score of neighbouring hexagons.</p></div>
+     <p class="note" style="margin-top:4px">Outlined hexagon is the site. ${S.vs ? `Colours show which hexagons are in the top ${S.top}%: ${[3, 1, 2].map(k => `<span class="hx" style="background:${css('--vs' + k)};vertical-align:-2px"></span> ${esc(vsLabels()[k].replace(/^./, x => x.toLowerCase()))}`).join(', ')}.` : 'Colours show the siting score of neighbouring hexagons.'}</p></div>
     <div><h3 style="margin-top:0">What drives the score</h3>
      <table><thead><tr><th>Factor</th><th>Here</th><th class="n">Score</th><th class="n">Weight</th></tr></thead><tbody>
      ${FACTORS.map(f => `<tr><td><b>${f.name}</b></td><td>${esc(what[f.k])}</td><td class="n num">${c[f.k] == null ? '–' : Math.round(c[f.k] * 100)}</td><td class="n num">${c[f.k] == null ? '–' : w[f.k]}</td></tr>`).join('')}
      </tbody></table>
-     <p class="note" style="margin-top:6px">Score = weighted average × 100. Factors other than grid reach and service gap are percentiles against the other scored hexagons in ${esc(regionName(c.reg))}.</p></div>
+     <p class="note" style="margin-top:6px">Score = weighted average × 100. Factors other than grid reach and service gap are percentiles against the other scored hexagons in ${esc(regionName(c.reg))}.</p>${S.vs ? `<p id="rpVs"><b>Second mix, ${esc(mixNames()[1])}</b> (weights ${FACTORS.map(f => S.vs[f.k]).join('-')}): score ${Math.round(c.s2)}, #${fmt(c.rank2)} of ${fmt(c.of)}.</p>` : ''}</div>
    </div>
    <div class="rp-grid">
     <div><h3>Nearby</h3><table><tbody>
@@ -742,6 +770,7 @@ function buildReport(c, img) {
 let map;
 const HEX = {type:'FeatureCollection', features:[]};
 const empty = () => ({type:'FeatureCollection', features:[]});
+const hexFill = () => S.vs ? ['match',['get','k'],3,css('--vs3'),1,css('--vs1'),2,css('--vs2'),'#888'] : RAMP;
 const RAMP = ['interpolate',['linear'],['get','s'],0,'#fff1a8',25,'#ffc066',45,'#f5803e',62,'#df4a3b',80,'#a3184f',100,'#5b0b47'];
 
 function pointsFC(kinds) { return {type:'FeatureCollection', features:pts.filter(p => kinds.includes(p[2])).map(p => ({type:'Feature', properties:{k:p[2], x:p[3]}, geometry:{type:'Point', coordinates:[p[1], p[0]]}}))}; }
@@ -759,7 +788,7 @@ function addOverlay() {
   map.addSource('vh-draw', {type:'geojson', data:empty()});
   const ink = css('--ink'), panel = css('--panel');
   map.addLayer(corrLayer('corr', 'vh-corr'));
-  map.addLayer({id:'hex', type:'fill', source:'vh-hex', filter:['==',['get','on'],1], paint:{'fill-color':RAMP, 'fill-opacity':['interpolate',['linear'],['zoom'],3,.82,9,.55]}});
+  map.addLayer({id:'hex', type:'fill', source:'vh-hex', filter:['==',['get','on'],1], paint:{'fill-color':hexFill(), 'fill-opacity':['interpolate',['linear'],['zoom'],3,.82,9,.55]}});
   map.addLayer({id:'hex-edge', type:'line', source:'vh-hex', minzoom:6.5, filter:['==',['get','on'],1], paint:{'line-color':panel, 'line-width':.6, 'line-opacity':.7}});
   map.addLayer({id:'hex-short', type:'line', source:'vh-hex', filter:['in',['get','h'],['literal',[]]], paint:{'line-color':css('--accent'), 'line-width':2.5, 'line-dasharray':[2,1]}});
   map.addLayer({id:'hex-sel', type:'line', source:'vh-hex', filter:['==',['get','h'],''], paint:{'line-color':ink, 'line-width':3}});
@@ -781,7 +810,7 @@ function bestInView(n) {
   let right = cv.width, bottom = cv.height;
   if (narrow.matches) bottom = Math.min(bottom, pr.top - cv.top); else if (pr.left > cv.left) right = Math.min(right, pr.left - cv.left);
   const out = [];
-  for (const c of ranked) {   // ranked runs from the highest score down, so the first n inside the view are the best
+  for (const c of S.vs ? agreed : ranked) {   // both lists run from the best down, so the first n inside the view are the best
     if (!c.on || !bounds.contains([c.lng, c.lat])) continue;
     const p = map.project([c.lng, c.lat]); if (p.x < 0 || p.y < 0 || p.x > right || p.y > bottom) continue;
     out.push(c); if (out.length >= n) break;
@@ -793,17 +822,18 @@ function renderBest() { cancelAnimationFrame(bestT); bestT = requestAnimationFra
   const lists = ['#bestMix', '#bestIns'].map(q => $(q)).filter(Boolean); if (!lists.length) return;
   const top = dataReady ? bestInView(5) : [];
   const html = !dataReady ? '<li><span class="note">Scores are loading…</span></li>'
+    : !top.length && S.vs ? '<li><span class="note">No hexagon in view makes the cut under both mixes. Move the map, zoom out or show more below.</span></li>'
     : !top.length ? '<li><span class="note">No scored hexagon in view passes the filter. Move the map, zoom out or show more above.</span></li>'
-    : top.map((c, i) => `<li><span class="pin">${i + 1}</span><button class="link bestGo" data-h="${c.h}">${esc(nearestCity(c.lat, c.lng))}</button><b class="num" title="Siting score">${Math.round(c.s)}</b></li>`).join('');
+    : top.map((c, i) => `<li><span class="pin">${i + 1}</span><button class="link bestGo" data-h="${c.h}">${esc(nearestCity(c.lat, c.lng))}</button>${S.vs ? `<b class="num" title="Rank under the first mix, then the second">#${fmt(c.rank)} · #${fmt(c.rank2)}</b>` : `<b class="num" title="Siting score">${Math.round(c.s)}</b>`}</li>`).join('');
   for (const l of lists) l.innerHTML = html;
 }); }
 document.addEventListener('click', e => { const b = e.target.closest('.bestGo'); if (!b) return; const c = cells.get(b.dataset.h); if (c) select(c.h); });
 function paint() {   // hexagons hidden by the Top-% filter stay out of the map data, unless selected or shortlisted (their outlines draw)
   if (!map || !map.getSource('vh-hex')) return;
   HEX.features = []; const keep = new Set(shortlist.map(s => s.h)); if (selected) keep.add(selected);
-  for (const c of ranked) { if (!c.on && !keep.has(c.h)) continue; if (c.b === undefined) { c.b = outlines.get(c.h); if (c.b === undefined) { const b = h3.cellToBoundary(c.h, true); c.b = Math.max(...b.map(p => p[0])) - Math.min(...b.map(p => p[0])) > 180 ? null : b; outlines.set(c.h, c.b); } }
-    if (c.b) HEX.features.push({type:'Feature', properties:{h:c.h, s:Math.round(c.s*10)/10, on:c.on ? 1 : 0}, geometry:{type:'Polygon', coordinates:[c.b]}}); }
-  map.getSource('vh-hex').setData(HEX);
+  for (const c of ranked) { const vis = shown(c); if (!vis && !keep.has(c.h)) continue; if (c.b === undefined) { c.b = outlines.get(c.h); if (c.b === undefined) { const b = h3.cellToBoundary(c.h, true); c.b = Math.max(...b.map(p => p[0])) - Math.min(...b.map(p => p[0])) > 180 ? null : b; outlines.set(c.h, c.b); } }
+    if (c.b) HEX.features.push({type:'Feature', properties:{h:c.h, s:Math.round(c.s*10)/10, k:S.vs ? c.k : 0, on:vis ? 1 : 0}, geometry:{type:'Polygon', coordinates:[c.b]}}); }
+  map.setPaintProperty('hex', 'fill-color', hexFill()); map.getSource('vh-hex').setData(HEX);
   map.setFilter('hex-short', ['in',['get','h'],['literal',shortlist.map(s => s.h)]]);
   map.setFilter('hex-sel', ['==',['get','h'], selected || '']);
   renderBest();
@@ -850,14 +880,27 @@ function renderMix() {
   $('#welcome').hidden = !S.welcome;
   $('#presets').innerHTML = Object.keys(PRESETS).map(p => `<button class="chip" aria-pressed="${JSON.stringify(PRESETS[p]) === JSON.stringify(S.w)}" data-p="${p}">${p}</button>`).join('');
   $('#weights').innerHTML = FACTORS.map(f => `<div class="slider"><label for="w${f.k}">${f.name}</label><output class="num" id="o${f.k}">${S.w[f.k]}</output><input type="range" id="w${f.k}" min="0" max="10" step="1" value="${S.w[f.k]}"><small>${f.d}${f.k === 'T' ? ' <b id="tNote"></b>' : ''}</small></div>`).join('');
-  $('#tops').innerHTML = TOPS.map(([v, l]) => `<button class="chip" aria-pressed="${S.top === v}" data-t="${v}">${l}</button>`).join('');
+  $('#tops').innerHTML = TOPS.map(([v, l]) => `<button class="chip" aria-pressed="${S.top === v}" data-t="${v}" ${v >= 100 && S.vs ? 'disabled title="Comparing needs a cut-off"' : ''}>${l}</button>`).join('');
   $('#res').value = S.res;
   const srcs = [['proxy','Open data'],['csv','My data'],['blend','Blend both']];
   $('#demandSrc').innerHTML = srcs.map(([v, l]) => `<button class="chip" aria-pressed="${S.src === v}" data-s="${v}" ${v !== 'proxy' && !csvRows.length ? 'disabled' : ''}>${l}</button>`).join('');
   $('#demandNote').textContent = csvRows.length ? `${fmt(csvRows.length)} of your stop events loaded.` : 'Load your own GPS stop data in the Data tab to unlock the other two.';
   $('#layers').innerHTML = LAYERS.map(([k, l, c]) => `<label class="check"><input type="checkbox" data-l="${k}" ${S.layers[k] ? 'checked' : ''}>${c ? `<span class="sw" style="background:${c}"></span>` : '<span class="sw" style="background:linear-gradient(90deg,#ffc066,#a3184f)"></span>'}${l}</label>`).join('');
-  renderCntState();
+  renderCntState(); renderVs();
 }
+function renderVs() {
+  const on = !!S.vs, own = on && !presetOf(S.vs);
+  $('#vsPick').innerHTML = [['', 'Off', !on], ...Object.keys(PRESETS).map(p => [p, p, on && presetOf(S.vs) === p]), ['*', own ? 'Saved weights' : 'Weights as set now', own]]
+    .map(([v, l, p]) => `<button class="chip" aria-pressed="${p}" data-v="${v}">${l}</button>`).join('');
+  $('#bestHead').textContent = on ? 'Best under both, in this view' : 'Best in this view';
+  $('#legScore').hidden = on; $('#legVs').hidden = !on;
+  if (!on) { $('#vsInfo').innerHTML = '<p class="note">See which sites rank highly under two sets of weights.</p>'; return; }
+  const [a, b] = mixNames(), l = vsLabels(), key = n => [3, 1, 2].map(k => `<li><span class="hx" style="background:var(--vs${k})"></span><span>${l[k]}</span><span class="num">${n && ranked.length ? fmt(vsCount[k]) : ''}</span></li>`).join('');
+  $('#legVs').innerHTML = `<b>In the top ${S.top}% under</b><ul class="vskey" style="margin-top:2px;font-size:12.5px">${key(false)}</ul>`;
+  $('#vsInfo').innerHTML = sameMix(S.w, S.vs) ? '<p class="note">Both mixes are the same right now, so every site agrees. Pick another preset above, or move a weight below.</p>'
+    : `<ul class="vskey">${key(true)}</ul><p class="note">Hexagons in the top ${S.top}% of their region. The sliders below change ${a}, which Lasso and Range chain also use.</p><button class="link" id="vsSwap">Swap, to adjust ${b}</button>`;
+}
+function setSecond(w) { S.vs = w; if (w && S.top >= 100) S.top = 30; save(); renderMix(); rescore(); refreshInspect(); }
 // counts can arrive later with a region, so the Truck traffic note and the legend are refreshed on their own, without rebuilding the sliders
 function renderCntState() {
   const t = $('#tNote'); if (t) t.textContent = cntAll.length ? '' : 'No counts loaded yet, so this weight has no effect.';
@@ -867,8 +910,10 @@ $('#p-mix').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.id === 'shareBtn') { copy(shareUrl(), 'Link'); return; }
   if (t.id === 'hideWelcome') { S.welcome = 0; save(); renderMix(); return; }
+  if (t.dataset.v != null) { const v = t.dataset.v; if (v === '*' && S.vs && !presetOf(S.vs)) return; setSecond(!v ? null : v === '*' ? {...S.w} : {...PRESETS[v]}); const b = $(`#vsPick [data-v="${v}"]`); if (b) b.focus(); return; }
+  if (t.id === 'vsSwap') { const a = S.w; S.w = S.vs; setSecond(a); const b = $('#vsSwap'); if (b) b.focus(); return; }
   if (t.dataset.p) { S.w = {...PRESETS[t.dataset.p]}; save(); renderMix(); rescore(); refreshInspect(); }
-  if (t.dataset.t) { S.top = +t.dataset.t; save(); renderMix(); rescore(); }
+  if (t.dataset.t) { S.top = +t.dataset.t; save(); renderMix(); rescore(); refreshInspect(); }
   if (t.dataset.s && !t.disabled) { S.src = t.dataset.s; save(); renderMix(); compute(); refreshInspect(); }
 });
 let rsT; $('#p-mix').addEventListener('input', e => { const i = e.target; if (i.type === 'range') { const k = i.id.slice(1); S.w[k] = +i.value; $('#o' + k).textContent = i.value; save(); $$('#presets .chip').forEach(c => c.setAttribute('aria-pressed', JSON.stringify(PRESETS[c.dataset.p]) === JSON.stringify(S.w))); clearTimeout(rsT); rsT = setTimeout(() => { rescore(); refreshInspect(); }, 60); } });
@@ -882,8 +927,8 @@ function refreshInspect() {
   if (!c) { el.innerHTML = '<h2>Inspect</h2><div class="empty">No highway or truck stop data falls in this hexagon, so it is not scored.</div>'; return; }
   const w = S.w, tw = twOf(c), pinned = shortlist.some(s => s.h === c.h);
   el.innerHTML = `<h2>${esc(nearestCity(c.lat, c.lng))}</h2><p class="note num">${c.lat.toFixed(4)}, ${c.lng.toFixed(4)}</p>
-   <div class="card"><div class="row" style="justify-content:space-between;align-items:flex-end"><div><div class="note">Siting score</div><div class="big num">${Math.round(c.s)}</div></div><div style="text-align:right"><div class="note">Rank</div><div class="num" style="font-size:22px;font-weight:700">#${fmt(c.rank)} <span class="note">of ${fmt(c.of)} in ${esc(regionName(c.reg))}</span></div><div class="note">${c.on ? 'Shown with the current filter' : 'Below the current filter'}</div></div></div>
-   <div class="bars">${FACTORS.map(f => `<div class="bar"><span>${f.name}</span><i><b style="width:${((c[f.k] || 0)*100).toFixed(1)}%"></b></i><span class="num">${c[f.k] == null ? '–' : Math.round(c[f.k]*100)}</span></div>`).join('')}</div>
+   <div class="card"><div class="row" style="justify-content:space-between;align-items:flex-end"><div><div class="note">Siting score</div><div class="big num">${Math.round(c.s)}</div></div><div style="text-align:right"><div class="note">Rank</div><div class="num" style="font-size:22px;font-weight:700">#${fmt(c.rank)} <span class="note">of ${fmt(c.of)} in ${esc(regionName(c.reg))}</span></div><div class="note">${S.vs ? 'under ' + esc(mixNames()[0]) : c.on ? 'Shown with the current filter' : 'Below the current filter'}</div></div></div>
+   ${vsInspect(c)}   <div class="bars">${FACTORS.map(f => `<div class="bar"><span>${f.name}</span><i><b style="width:${((c[f.k] || 0)*100).toFixed(1)}%"></b></i><span class="num">${c[f.k] == null ? '–' : Math.round(c[f.k]*100)}</span></div>`).join('')}</div>
    <p class="note">Weighted contribution: ${FACTORS.filter(f => c[f.k] != null).map(f => `${f.name.split(' ')[1]} ${Math.round(100*w[f.k]*c[f.k]/tw)}`).join(' · ')}</p>${c.T == null ? `<p class="note">Truck traffic is left out here: there is no traffic count within 30 km. <button class="link" id="tGo">Load your own counts</button></p>` : ''}</div>
    <div class="row" style="margin:12px 0"><button class="btn primary" id="pinBtn">${pinned ? 'Remove from shortlist' : 'Add to shortlist'}</button><button class="btn" id="zoomBtn">Zoom here</button><button class="btn" id="repBtn">Site report</button><button class="btn" id="linkBtn">Copy link</button></div>
    <h3>Inside this hexagon</h3><dl>
@@ -899,6 +944,11 @@ function refreshInspect() {
   $('#zoomBtn').onclick = () => map.flyTo({center:[c.lng, c.lat], zoom:Math.max(map.getZoom(), S.res + 4)});
   $('#repBtn').onclick = () => openReport(c.h);
   $('#linkBtn').onclick = () => copy(shareUrl(), 'Link');
+}
+function vsInspect(c) {
+  if (!S.vs) return '';
+  const [a, b] = mixNames(), v = [`Outside the top ${S.top}% under both mixes`, `Top ${S.top}% only under ${a}`, `Top ${S.top}% only under ${b}`, `Top ${S.top}% under both mixes`][c.k];
+  return `<div id="vsIns" style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px"><div class="row" style="justify-content:space-between"><span>Under ${esc(b)}</span><span class="num">score <b>${Math.round(c.s2)}</b> · rank <b>#${fmt(c.rank2)}</b></span></div><div class="row" style="gap:8px;margin-top:4px">${c.k ? `<span class="hx" style="background:var(--vs${c.k})"></span>` : ''}<b>${esc(v)}</b></div></div>`;
 }
 function select(h) { selected = h; writeHash(); paint(); refreshInspect(); tab('inspect'); if (narrow.matches) sheet(true); }
 
@@ -924,6 +974,7 @@ function renderCompare() {
   const rows = [
     ['Siting score', c => Math.round(c.s), v => v, 1],   // compare what is shown, so equal-looking values tie
     ['Rank in region', c => c.rank, (v, c) => '#' + fmt(v) + ' of ' + fmt(c.of), -1],
+    ...(S.vs ? [[`Score, ${esc(mixNames()[1])}`, c => Math.round(c.s2), v => v, 1], [`Rank, ${esc(mixNames()[1])}`, c => c.rank2, (v, c) => '#' + fmt(v) + ' of ' + fmt(c.of), -1]] : []),
     ...FACTORS.map(f => [f.name, c => c[f.k] == null ? null : Math.round(c[f.k] * 100), v => v == null ? '–' : v, 1]),
     ['Nearest substation', c => c.subKm == null ? null : Math.round(c.subKm * 10) / 10, (v, c) => v == null ? 'none' : fmt(v, 1) + ' km' + (c.subKv ? ' · ' + c.subKv + ' kV' : ''), -1],
     ['Nearest charger', c => c.chgKm, km1, 0],
@@ -946,10 +997,11 @@ $('#slList').addEventListener('input', e => { const row = e.target.closest('.sl'
 const csvCell = v => /[",\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : v;
 // a link that opens this site in Volthaul with the weights in use now
 function siteLink(s) { const w = S.w, f = v => (v < 0 ? 'm' : '') + Math.round(Math.abs(v) * 100);
-  return PUBLIC_URL + `#at-${f(s.lat)}-${f(s.lng)}-z${(s.res + 4) * 10}&mix=${w.D}-${w.C}-${w.G}-${w.P}-${w.T}&top=${S.top}&hex=${s.res}&site=${s.h}`; }
+  return PUBLIC_URL + `#at-${f(s.lat)}-${f(s.lng)}-z${(s.res + 4) * 10}&mix=${w.D}-${w.C}-${w.G}-${w.P}-${w.T}&top=${S.top}&hex=${s.res}${vsHash()}&site=${s.h}`; }
 function siteFields(s) { const c = s.res === S.res && cells.get(s.h), v = (x, d = 0) => c && x != null ? +x.toFixed(d) : '';
   return [['name', s.name], ['lat', s.lat], ['lng', s.lng], ['score_when_pinned', s.s], ['hex_id', s.h], ['hex_resolution', s.res],
     ['score_now', c ? Math.round(c.s) : ''], ['rank_in_region', c ? c.rank : ''], ['sites_in_region', c ? c.of : ''],
+    ...(S.vs ? [['score_second_mix', c ? Math.round(c.s2) : ''], ['rank_second_mix', c ? c.rank2 : '']] : []),
     ...FACTORS.map(f => [f.name.toLowerCase().replace(/ /g, '_'), c && c[f.k] != null ? Math.round(c[f.k] * 100) : '']),
     ['nearest_substation_km', v(c && c.subKm, 1)], ['substation_kv', c && c.subKv ? c.subKv : ''], ['nearest_charger_km', v(c && c.chgKm, 1)],
     ['trucks_per_day', v(c && c.trk)], ['truck_parking', c ? c.park : ''], ['rest_areas', c ? c.rest : ''], ['note', s.note || ''], ['added', s.added || ''], ['link', siteLink(s)]]; }
@@ -1215,7 +1267,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#report
     else if (tool === 'measure' || tool === 'chain') { draw.push([lng, lat]); if (tool === 'chain') { if (draw.length > 1) legs.push(makeLeg(draw.at(-2), draw.at(-1))); chainStops = []; clearMarkers(); } drawTool(); }
   });
   const tip = $('#tip');
-  map.on('mousemove', e => { if (tool !== 'inspect') { tip.style.display = 'none'; return; } const c = cells.get(h3.latLngToCell(e.lngLat.lat, e.lngLat.lng, S.res)); if (!c || !c.on || !S.layers.hex) { tip.style.display = 'none'; map.getCanvas().style.cursor = ''; return; } map.getCanvas().style.cursor = 'pointer'; tip.style.display = 'block'; tip.textContent = `Score ${Math.round(c.s)} · #${fmt(c.rank)}`; tip.style.left = e.point.x + 14 + 'px'; tip.style.top = e.point.y + 14 + 'px'; });
+  map.on('mousemove', e => { if (tool !== 'inspect') { tip.style.display = 'none'; return; } const c = cells.get(h3.latLngToCell(e.lngLat.lat, e.lngLat.lng, S.res)); if (!c || !shown(c) || !S.layers.hex) { tip.style.display = 'none'; map.getCanvas().style.cursor = ''; return; } map.getCanvas().style.cursor = 'pointer'; tip.style.display = 'block'; tip.textContent = S.vs ? `${vsLabels()[c.k]} · #${fmt(c.rank)} and #${fmt(c.rank2)}` : `Score ${Math.round(c.s)} · #${fmt(c.rank)}`; tip.style.left = e.point.x + 14 + 'px'; tip.style.top = e.point.y + 14 + 'px'; });
   map.getCanvas().addEventListener('mouseleave', () => tip.style.display = 'none');
   const cv = map.getCanvas(), xh = $('#xhair');
   cv.setAttribute('aria-label', 'Map. Arrow keys pan, plus and minus zoom, Enter inspects the hexagon under the crosshair.');
@@ -1226,7 +1278,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#report
   cv.addEventListener('keydown', e => {
     if ((e.key !== 'Enter' && e.key !== ' ') || tool !== 'inspect') return;
     e.preventDefault(); const m = map.getCenter(); let h = h3.latLngToCell(m.lat, m.lng, S.res), c = cells.get(h), moved = false;
-    if (!c || !c.on) { let best = null, bd = 1e9; for (const k of h3.gridDisk(h, 4)) { const x = cells.get(k); if (x && x.on) { const d = h3.gridDistance(h, k); if (d < bd || (d === bd && x.s > best.s)) { bd = d; best = x; } } } if (best) { h = best.h; c = best; moved = true; map.easeTo({center: [c.lng, c.lat]}); } }
+    if (!c || !shown(c)) { let best = null, bd = 1e9; for (const k of h3.gridDisk(h, 4)) { const x = cells.get(k); if (x && shown(x)) { const d = h3.gridDistance(h, k); if (d < bd || (d === bd && x.s > best.s)) { bd = d; best = x; } } } if (best) { h = best.h; c = best; moved = true; map.easeTo({center: [c.lng, c.lat]}); } }
     select(h); cv.focus();
     toast(c ? (moved ? 'Moved to the nearest scored hexagon. ' : '') + nearestCity(c.lat, c.lng) + ': score ' + Math.round(c.s) + ', rank ' + fmt(c.rank) + ' of ' + fmt(c.of) + '. Details are in the Inspect tab.' : 'This hexagon has no highway or truck stop data, so it is not scored.', 5000);
   });
