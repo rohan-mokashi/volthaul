@@ -475,17 +475,25 @@ function ingestRoads(pack = window.VH_ROADS, region = '', into = null) {   // In
   const p = into || {bins:pack.bins || null, cache:{}, region}; if (!into) packs.push(p);   // into: India's counts, already loaded on their own
   for (const l of pack.lines) { const c = []; let la = 0, ln = 0; for (let i = 1; i < l.length; i += 2) { la += l[i]; ln += l[i+1]; c.push([ln / 1e4, la / 1e4]); } addRoad(c, l[0] === 1 ? 1 : l[0] === 2 ? .8 : 0, false, p); }
 }
-// Highway km per hexagon for the bundled network. The default size comes pre-counted with the data (tools/bin-roads.mjs);
-// other sizes are counted here the first time they are picked, which takes a few seconds on a phone.
-function packBins(p, res) {
-  if (p.cache[res]) return p.cache[res];
-  const m = new Map(), b = p.bins;
-  if (b && b.res === res) { const tail = 'f'.repeat(b.tail), len = 15 - b.tail; let v = 0; for (let i = 0; i < b.cells.length; i += 2) { v += b.cells[i]; m.set(v.toString(16).padStart(len, '0') + tail, b.cells[i+1] / 10); } }
-  else for (const r of roadLines) if (r.bundled === p && r.w) sampleLine(r.coords, r.w, (lat, lng, x) => { const h = h3.latLngToCell(lat, lng, res); m.set(h, (m.get(h) || 0) + x); });
-  return p.cache[res] = m;
+// Highway km per hexagon for the bundled network. The default size comes with the data; the other two sizes are a small
+// file each (tools/pack-roads.mjs), fetched the first time that size is picked. If one cannot load, the network is
+// counted here instead, a slice at a time, which takes a while.
+const unpackBins = b => { const m = new Map(), tail = 'f'.repeat(b.tail), len = 15 - b.tail, per = b.per || 10; let v = 0; for (let i = 0; i < b.cells.length; i += 2) { v += b.cells[i]; m.set(v.toString(16).padStart(len, '0') + tail, b.cells[i+1] / per); } return m; };
+async function ensureBins(res) {
+  await Promise.all(packs.map(async p => {
+    if (p.cache[res] || (p.bins && p.bins.res === res)) return;
+    try { const r = await fetch(`data/bins-${p.region || 'india'}-${res}.json`), b = r.ok ? await r.json() : null; if (b && b.res === res) p.cache[res] = unpackBins(b); } catch {}
+  }));
 }
-function roadBins(res) { if (packs.length === 1) return packBins(packs[0], res); const m = new Map(); for (const p of packs) for (const [h, v] of packBins(p, res)) m.set(h, (m.get(h) || 0) + v); return m; }
-const needsCount = res => dataReady && packs.some(p => !p.cache[res] && !(p.bins && p.bins.res === res));
+function* packBins(p, res) {
+  if (p.cache[res]) return p.cache[res];
+  if (p.bins && p.bins.res === res) return p.cache[res] = unpackBins(p.bins);
+  const m = new Map(), n = roadLines.length, whole = !p.partial;
+  for (let i = 0; i < n; i++) { const r = roadLines[i]; if (r.bundled === p && r.w) sampleLine(r.coords, r.w, (lat, lng, x) => { const h = h3.latLngToCell(lat, lng, res); m.set(h, (m.get(h) || 0) + x); }); if (!(i & 255)) yield; }
+  if (whole) p.cache[res] = m;   // a network still loading is counted again once it is all in
+  return m;
+}
+function* roadBins(res) { if (packs.length === 1) return yield* packBins(packs[0], res); const m = new Map(); for (const p of [...packs]) for (const [h, v] of yield* packBins(p, res)) m.set(h, (m.get(h) || 0) + v); return m; }
 // Region files are read in a background worker where the page allows it (served over http or https) and handed over
 // as typed arrays; then points, roads and scoring go in a slice at a time, so the map keeps responding while they load.
 function packRegion(d, withGeo) {   // also runs inside the worker, from its source text: keep it self-contained
@@ -542,12 +550,13 @@ async function loadRegionsInView() {   // loads a bundled region the first time 
         if (!(g & 255)) await pause(15 + 25 * i / p.length); }
     }
     { // highways: [cls] with [dLat, dLng, ...] per line in 1e-4 degrees
-      const P = {bins:d.bins, cache:{}, region:r.id, geoUrl:d.geo ? URL.createObjectURL(d.geo) : null}, {cls, starts, flat} = d.lines; packs.push(P);
+      const P = {bins:d.bins, cache:{}, region:r.id, geoUrl:d.geo ? URL.createObjectURL(d.geo) : null}, {cls, starts, flat} = d.lines;
       for (let i = 0; i < cls.length; i++) {
         const co = []; let la = 0, ln = 0; for (let j = starts[i]; j < starts[i+1]; j += 2) { la += flat[j]; ln += flat[j+1]; co.push([ln / 1e4, la / 1e4]); }   // running totals, as in ingestRoads
         addRoad(co, cls[i] === 1 ? 1 : cls[i] === 2 ? .8 : 0, false, P);
         if (!(i & 511)) await pause(40 + 30 * i / cls.length);
       }
+      packs.push(P);   // only now, so a scoring run in the meantime never counts half a network
     }
     if (d.counts && d.counts.rows.length) {   // open truck counts that come with the region: [dLat, dLng, trucks/day, source] in 1e-4 degrees
       const c = d.counts.rows; let la = 0, ln = 0, n = 0;
@@ -615,16 +624,31 @@ function pctRank(vals) { const nz = vals.filter(v => v > 0).sort((a, b) => a - b
 
 // Scoring runs as a generator that pauses now and then, so a big region can be scored in slices between frames
 // (computeAsync) while ordinary changes still score in one go (compute).
-function compute() { const g = computeSteps(); while (!g.next().done); }
-async function computeAsync(tick) { const g = computeSteps(); let t = performance.now(); while (!g.next().done) if (performance.now() - t > 24) { tick && tick(); await nextFrame(); t = performance.now(); } }
-const nextFrame = () => new Promise(r => setTimeout(r, 0));
+// A newer run of either kind replaces one still under way; computeAsync then returns false.
+let computeRun = 0;
+function compute() { computeRun++; const g = computeSteps(); while (!g.next().done); }
+async function computeAsync(tick) {
+  const run = ++computeRun; await ensureBins(S.res); if (run !== computeRun) return false;
+  const g = computeSteps(); let t = performance.now();
+  while (!g.next().done) if (performance.now() - t > 24) { tick && tick(); await nextFrame(); if (run !== computeRun) return false; t = performance.now(); }
+  return true;
+}
+// Changes the hexagon size; resolves to true once the map is scored at that size
+async function setRes(res) {
+  S.res = res; save(); renderMix(); const slow = setTimeout(() => toast('Scoring at this hexagon size…', 0), 250), done = await computeAsync();
+  clearTimeout(slow); if (!done) return false;
+  if (selected && h3.getResolution(selected) !== res) selected = null;
+  hideToast(); renderShort(); refreshInspect(); renderCoverage(); return true;
+}
+const yieldTo = [], yieldCh = new MessageChannel(); yieldCh.port1.onmessage = () => yieldTo.shift()();   // lets the page draw and respond, without the 4 ms browsers add to repeated timers
+const nextFrame = () => new Promise(r => { yieldTo.push(r); yieldCh.port2.postMessage(0); });
 function* computeSteps() {
   const res = S.res; const m = new Map();
   const byId = h => { let c = m.get(h); if (!c) m.set(h, c = {h, fuel:0, rest:0, park:0, chg:0, sub:0, road:0, csv:0, csvN:0}); return c; };
   const cell = (lat, lng) => byId(h3.latLngToCell(lat, lng, res));
-  const pc = ptCells[res] || (ptCells[res] = []); for (let i = pc.length; i < pts.length; i++) { pc.push(h3.latLngToCell(pts[i][0], pts[i][1], res)); if (!(i & 4095)) yield; }
-  for (let i = 0; i < pts.length; i++) { const c = byId(pc[i]), k = pts[i][2]; if (k === 0) c.fuel++; else if (k === 1) c.rest++; else if (k === 2) c.park++; else if (k === 3) c.chg++; else c.sub++; if (!(i & 32767)) yield; }
-  for (const [h, w] of roadBins(res)) byId(h).road += w;
+  const np = pts.length, pc = ptCells[res] || (ptCells[res] = []); for (let i = pc.length; i < np; i++) { pc.push(h3.latLngToCell(pts[i][0], pts[i][1], res)); if (!(i & 4095)) yield; }
+  for (let i = 0; i < np; i++) { const c = byId(pc[i]), k = pts[i][2]; if (k === 0) c.fuel++; else if (k === 1) c.rest++; else if (k === 2) c.park++; else if (k === 3) c.chg++; else c.sub++; if (!(i & 32767)) yield; }
+  for (const [h, w] of yield* roadBins(res)) byId(h).road += w;
   for (const [lat, lng, w] of roadSamples) cell(lat, lng).road += w;
   for (const r of csvRows) { const c = cell(r[0], r[1]); c.csv += r[2] * r[3] / 60; c.csvN++; }
   const list = [...m.values()].filter(c => c.road > 0 || c.fuel + c.rest + c.park > 0 || c.csv > 0);
@@ -646,21 +670,26 @@ function* computeSteps() {
   for (const c of list) (groups.get(c.reg) || groups.set(c.reg, []).get(c.reg)).push(c);
   for (const g of groups.values()) {   // percentiles within each region
     const rP = pctRank(g.map(c => c.proxy)), rC = pctRank(g.map(c => c.road)), rU = pctRank(g.map(c => c.csv)), rT = pctRank(g.filter(c => c.trk != null).map(c => c.trk));
-    for (const c of g) { const p = rP(c.proxy), u = rU(c.csv); c.D = !useCsv ? p : S.src === 'csv' ? u : (p + u) / 2; c.C = rC(c.road); c.T = c.trk == null ? null : rT(c.trk); }
+    yield; let k = 0;
+    for (const c of g) { if (!(++k & 4095)) yield; const p = rP(c.proxy), u = rU(c.csv); c.D = !useCsv ? p : S.src === 'csv' ? u : (p + u) / 2; c.C = rC(c.road); c.T = c.trk == null ? null : rT(c.trk); }
   }
+  yield;
   if (res !== S.res) return;   // the hexagon size changed while this ran in slices; a newer run has scored it
   cells = new Map(list.map(c => [c.h, c]));
-  performance.mark('vh-binned'); rescore();
+  performance.mark('vh-binned'); rankCells(); yield;
+  n = 0; for (const c of ranked) if (shown(c)) { outline(c); if (!(++n & 1023)) yield; }   // the slow part of drawing, done in slices
+  showScores();
 }
-function rescore() {
+function rescore() { rankCells(); showScores(); }
+function rankCells() {
   for (const c of cells.values()) c.s = scoreOf(c, S.w);
   ranked = [...cells.values()].sort((a, b) => b.s - a.s);
   const n = new Map(); for (const c of ranked) { const k = (n.get(c.reg) || 0) + 1; n.set(c.reg, k); c.rank = k; }   // rank within the region
   for (const c of ranked) { c.of = n.get(c.reg); c.on = inTop(c.rank, c.of); }
   rescoreSecond();
   cellGrid = new Grid(); for (const c of ranked) if (c.on) cellGrid.add(c.lat, c.lng, c);
-  paint(); renderVs(); if (cmpOpen) renderCompare();
 }
+function showScores() { paint(); renderVs(); if (cmpOpen) renderCompare(); }
 const scoreOf = (c, w) => 100 * (w.D*c.D + w.C*c.C + w.G*c.G + w.P*c.P + (c.T == null ? 0 : w.T*c.T)) / twOf(c, w);
 const inTop = (rank, of) => S.top >= 100 || rank <= Math.max(1, Math.ceil(of * S.top / 100));
 // Second mix: s2 and rank2 as above; k is 3 in the top under both mixes, 1 only the first, 2 only the second, 0 neither.
@@ -814,6 +843,7 @@ function addOverlay() {
   paint(); applyLayers(); refreshCsv(); refreshCnt(); drawTool();
 }
 const outlines = new Map();   // hexagon outlines, kept across rescoring
+function outline(c) { if (c.b === undefined) { c.b = outlines.get(c.h); if (c.b === undefined) { const b = h3.cellToBoundary(c.h, true); c.b = Math.max(...b.map(p => p[0])) - Math.min(...b.map(p => p[0])) > 180 ? null : b; outlines.set(c.h, c.b); } } return c.b; }   // null across the date line
 function bestInView(n) {
   if (!map || !ranked.length) return [];
   const cv = map.getCanvas().getBoundingClientRect(), pr = $('#panel').getBoundingClientRect(), bounds = map.getBounds();
@@ -841,8 +871,7 @@ document.addEventListener('click', e => { const b = e.target.closest('.bestGo');
 function paint() {   // hexagons hidden by the Top-% filter stay out of the map data, unless selected or shortlisted (their outlines draw)
   if (!map || !map.getSource('vh-hex')) return;
   HEX.features = []; const keep = new Set(shortlist.map(s => s.h)); if (selected) keep.add(selected);
-  for (const c of ranked) { const vis = shown(c); if (!vis && !keep.has(c.h)) continue; if (c.b === undefined) { c.b = outlines.get(c.h); if (c.b === undefined) { const b = h3.cellToBoundary(c.h, true); c.b = Math.max(...b.map(p => p[0])) - Math.min(...b.map(p => p[0])) > 180 ? null : b; outlines.set(c.h, c.b); } }
-    if (c.b) HEX.features.push({type:'Feature', properties:{h:c.h, s:Math.round(c.s*10)/10, k:S.vs ? c.k : 0, on:vis ? 1 : 0}, geometry:{type:'Polygon', coordinates:[c.b]}}); }
+  for (const c of ranked) { const vis = shown(c); if (!vis && !keep.has(c.h)) continue; if (outline(c)) HEX.features.push({type:'Feature', properties:{h:c.h, s:Math.round(c.s*10)/10, k:S.vs ? c.k : 0, on:vis ? 1 : 0}, geometry:{type:'Polygon', coordinates:[c.b]}}); }
   map.setPaintProperty('hex', 'fill-color', hexFill()); map.getSource('vh-hex').setData(HEX);
   map.setFilter('hex-short', ['in',['get','h'],['literal',shortlist.map(s => s.h)]]);
   map.setFilter('hex-sel', ['==',['get','h'], selected || '']);
@@ -928,7 +957,7 @@ $('#p-mix').addEventListener('click', e => {
   if (t.dataset.s && !t.disabled) { S.src = t.dataset.s; save(); renderMix(); compute(); refreshInspect(); }
 });
 let rsT; $('#p-mix').addEventListener('input', e => { const i = e.target; if (i.type === 'range') { const k = i.id.slice(1); S.w[k] = +i.value; $('#o' + k).textContent = i.value; save(); $$('#presets .chip').forEach(c => c.setAttribute('aria-pressed', JSON.stringify(PRESETS[c.dataset.p]) === JSON.stringify(S.w))); clearTimeout(rsT); rsT = setTimeout(() => { rescore(); refreshInspect(); }, 60); } });
-$('#p-mix').addEventListener('change', e => { const i = e.target; if (i.dataset.l) { S.layers[i.dataset.l] = i.checked ? 1 : 0; save(); applyLayers(); renderMix(); } if (i.id === 'res') { S.res = +i.value; save(); selected = null; const slow = needsCount(S.res); if (slow) toast('Counting highway km for this hexagon size…', 0); setTimeout(() => { compute(); refreshInspect(); if (slow) hideToast(); }, slow ? 60 : 0); } });
+$('#p-mix').addEventListener('change', e => { const i = e.target; if (i.dataset.l) { S.layers[i.dataset.l] = i.checked ? 1 : 0; save(); applyLayers(); renderMix(); } if (i.id === 'res') { selected = null; setRes(+i.value); } });
 
 // ---------- inspect ----------
 function nearestCity(lat, lng) { let best = null, bd = Infinity; for (const c of CITIES) { if (c[3] < 2e4) break; const d = km(lat, lng, c[1], c[2]); if (d < bd) { bd = d; best = c; } } return best ? (bd < 8 ? best[0] : `${fmt(bd)} km from ${best[0]}`) : 'Unnamed area'; }
@@ -1000,9 +1029,9 @@ function renderCompare() {
     <p class="note">Factor rows are percentiles within each site's region (0 to 100). Highlighted: the best of the compared sites; a nearer charger is neither better nor worse, so it is not marked.${off ? ` ${off} pinned site${off === 1 ? ' is' : 's are'} not scored right now and left out.` : ''}</p>`;
 }
 $('#slCmpBtn').onclick = () => { cmpOpen = !cmpOpen; renderCompare(); };
-$('#slList').addEventListener('click', e => { const row = e.target.closest('.sl'); if (!row) return; const s = shortlist[+row.dataset.i];
-  if (e.target.matches('[data-rep]')) { if (S.res !== s.res) { S.res = s.res; save(); renderMix(); compute(); } select(s.h); openReport(s.h); }
-  if (e.target.matches('[data-go]')) { if (S.res !== s.res) { S.res = s.res; save(); renderMix(); compute(); } map.flyTo({center:[s.lng, s.lat], zoom:s.res + 4}); select(s.h); }
+$('#slList').addEventListener('click', async e => { const row = e.target.closest('.sl'); if (!row) return; const s = shortlist[+row.dataset.i];
+  if (e.target.matches('[data-rep]')) { if (S.res !== s.res && !await setRes(s.res)) return; select(s.h); openReport(s.h); }
+  if (e.target.matches('[data-go]')) { if (S.res !== s.res && !await setRes(s.res)) return; map.flyTo({center:[s.lng, s.lat], zoom:s.res + 4}); select(s.h); }
   if (e.target.matches('[data-rm]')) { shortlist.splice(+row.dataset.i, 1); store.set('vh.shortlist.v1', shortlist); renderShort(); paint(); } });
 $('#slList').addEventListener('input', e => { const row = e.target.closest('.sl'); if (row) { shortlist[+row.dataset.i].note = e.target.value; store.set('vh.shortlist.v1', shortlist); } });
 const csvCell = v => /[",\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : v;
@@ -1302,13 +1331,13 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#report
   renderMix(); renderShort(); refreshInspect(); renderCoverage();
   toast('Loading the highway network…', 0);
   let early = null;
-  if (await binsP && window.VH_ROADBINS && window.VH_ROADBINS.res === S.res) {   // score now from the per-hexagon counts; the lines only draw the highways and route
-    early = {bins:window.VH_ROADBINS, cache:{}, region:''}; packs.push(early); compute(); dataReady = true; performance.mark('vh-early-score');
+  if (await binsP && window.VH_ROADBINS) {   // score now from the per-hexagon counts; the lines only draw the highways and route
+    early = {bins:window.VH_ROADBINS, cache:{}, region:'', partial:true}; packs.push(early); await computeAsync(); dataReady = true; performance.mark('vh-early-score');
     refreshPoints(); renderShort(); refreshInspect(); renderCoverage(); banner(); toast('Scores are ready. Drawing the highways…', 0);
   }
   const gotRoads = await roadsP;
   performance.mark('vh-roads-in'); ingestRoads(window.VH_ROADS, '', early); performance.mark('vh-ingested');
-  if (early) applyLayers(); else { compute(); dataReady = true; } performance.measure('vh-score', 'vh-roads-in');
+  if (early) { early.partial = false; applyLayers(); if (!early.cache[S.res]) await computeAsync(); } else { await computeAsync(); dataReady = true; } performance.measure('vh-score', 'vh-roads-in');
   refreshPoints(); renderShort(); refreshInspect(); renderCoverage(); banner();
   await loadRegionsInView();   // a link or saved view may open in any region
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});   // keeps the app and opened regions for offline use

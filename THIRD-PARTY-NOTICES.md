@@ -8,7 +8,7 @@ Loaded from public CDNs at runtime (not copied into this folder):
 
 Data bundled in `data/`:
 
-- `data/india.js`, `data/roads-india.js`, `data/roads-india.bin`, `data/roads-india-bins.js`, `data/region-europe.js`, `data/region-na.js` and `data/region-oceania.js` (and their `-lite.js` and `-roads.bin` versions): © OpenStreetMap contributors, Open Database License 1.0. https://www.openstreetmap.org/copyright
+- `data/india.js`, `data/roads-india.js`, `data/roads-india.bin`, `data/roads-india-bins.js`, `data/region-europe.js`, `data/region-na.js` and `data/region-oceania.js` (and their `-lite.js` and `-roads.bin` versions), and `data/bins-*.json`: © OpenStreetMap contributors, Open Database License 1.0. https://www.openstreetmap.org/copyright
 - `data/base.js` and `data/places.js`: Natural Earth, public domain. https://www.naturalearthdata.com
 - Truck traffic counts inside the region files (the `counts` field):
   - Germany, in `data/region-europe.js` and `data/region-europe-lite.js`: Bundesanstalt für Straßenwesen (BASt), automatic counting stations on motorways and federal roads, annual results (Jawe CSV), Creative Commons Attribution 4.0 (CC BY 4.0). https://www.bast.de/dauerzaehlstellen . Changed: only the station position and the heavy-vehicle daily average (DTV_SV, all days) are kept, from the latest year each station has data.

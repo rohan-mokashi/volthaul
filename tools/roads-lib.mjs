@@ -133,7 +133,7 @@ export function buildLines(ways, keepWay, {tol = 120, merge = false} = {}) {
 
 // Pre-counted highway km per hexagon, sampled every 1.5 km exactly as the app does (motorway 1, trunk 0.8, connectors 0).
 // {res, tail, cells:[delta, km×10, ...]}: each id is its hex string minus `tail` trailing "f"s, read as base 16, sorted, as differences.
-export function binLines(enc, RES = 5) {
+export function binLines(enc, RES = 5, per = 10) {   // per: units to the km (10 = steps of 100 m)
   const sums = new Map();
   for (const l of enc) {
     const w = l[0] === 1 ? 1 : l[0] === 2 ? .8 : 0; if (!w) continue;
@@ -144,9 +144,9 @@ export function binLines(enc, RES = 5) {
   const tail = Math.floor(3 * (15 - RES) / 4), suffix = 'f'.repeat(tail), len = 15 - tail;
   const ids = [...sums.keys()].map(h => { if (!h.endsWith(suffix) || h.length !== 15) throw new Error('unexpected cell id ' + h); return [parseInt(h.slice(0, len), 16), h]; }).sort((a, b) => a[0] - b[0]);
   const cells = []; let prev = 0;
-  for (const [v, h] of ids) { cells.push(v - prev, Math.round(sums.get(h) * 10)); prev = v; }
+  for (const [v, h] of ids) { cells.push(v - prev, Math.round(sums.get(h) * per)); prev = v; }
   let v = 0; for (let i = 0; i < cells.length; i += 2) { v += cells[i]; const h = v.toString(16).padStart(len, '0') + suffix; if (!isValidCell(h) || !sums.has(h)) throw new Error('round trip failed at ' + h); }
-  return { res: RES, tail, cells };
+  return per === 10 ? { res: RES, tail, cells } : { res: RES, tail, per, cells };
 }
 
 // connected pieces of the network, as a sanity report

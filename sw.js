@@ -3,7 +3,7 @@
 // saved copy is only the fallback. Versioned libraries from the CDNs never change, so those come from the saved copy.
 // Basemap tiles and live scans are not stored: offline, the app draws its own Natural Earth basemap instead.
 const CACHE = 'volthaul-v1';
-const SHELL = ['./', 'data/places.js', 'data/india.js', 'data/roads-india-bins.js', 'data/roads-india.bin', 'data/base.js', 'manifest.webmanifest', 'icon-192.png',
+const SHELL = ['./', 'data/places.js', 'data/india.js', 'data/roads-india-bins.js', 'data/bins-india-4.json', 'data/bins-india-6.json', 'data/roads-india.bin', 'data/base.js', 'manifest.webmanifest', 'icon-192.png',
   'https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.js',
   'https://cdn.jsdelivr.net/npm/h3-js@4.1.0/dist/h3-js.umd.js'];

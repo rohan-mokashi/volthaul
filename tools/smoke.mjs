@@ -125,6 +125,20 @@ try {
   }
 
   if (want('basics')) {
+  // Town size: the ready-made highway counts and counting in the browser (when their file cannot load) agree,
+  // and changing size several times in a row ends on the last one
+  const town = [];
+  for (const blocked of [false, true]) {
+    const t = await openApp(browser, base);
+    if (blocked) { await t.page.setBypassServiceWorker(true); await t.page.setRequestInterception(true); t.page.on('request', r => /bins-india-6/.test(r.url()) ? r.abort() : r.continue()); }
+    await t.page.evaluate(() => { const s = document.querySelector('#res'); for (const v of [4, 6, 4, 6]) { s.value = v; s.dispatchEvent(new Event('change', {bubbles: true})); } });
+    await t.page.waitForFunction(() => window.__volthaul.ranked.length > 20000, {timeout: 60000}).catch(() => {});
+    town.push(await t.page.evaluate(() => ({n: window.__volthaul.ranked.length, all: window.__volthaul.ranked.map(c => [c.h, c.s])})));
+    await t.page.close(); errors.push(t.errors);
+  }
+  const counted = new Map(town[1].all), off = Math.max(...town[0].all.map(([h, s]) => Math.abs(s - (counted.get(h) ?? 999))));
+  check(town[0].n > 20000 && town[0].n === town[1].n && off < .2, `Town size scores the same from ready-made counts as from counting (${town[0].n} hexagons, scores within ${off.toFixed(2)})`);
+
   // a link with a second mix turns the comparison on
   const two = await openApp(browser, base + '#at-2147-7904-z70&mix=10-6-2-2-8&top=15&hex=5&vs=4-3-10-3-3', {settings: null});
   const twoOk = await two.page.evaluate(() => document.querySelector('#vsPick [aria-pressed=true]').textContent + ', ' + document.querySelector('#bestHead').textContent);

@@ -25,7 +25,7 @@ import zlib from 'node:zlib';
 import { latLngToCell, gridDisk } from 'h3-js';
 import { readTiles, buildLines, binLines, pieces, countryTest } from './roads-lib.mjs';
 import { REGIONS } from './regions.mjs';
-import { packRegionFile } from './pack-roads.mjs';
+import { packRegionFile, writeSizeBins } from './pack-roads.mjs';
 
 const [RAW, ID, NE] = process.argv.slice(2);
 const R = REGIONS[ID];
@@ -100,5 +100,6 @@ const file = path.join(OUT, `region-${ID}.js`);
 fs.writeFileSync(file, `/* Data (c) OpenStreetMap contributors, ODbL 1.0, openstreetmap.org/copyright. Extract built ${built} */\n` +
   'window.VH_REGION=' + JSON.stringify({id: ID, name: R.name, built, note: 'Chargers here are only those tagged for trucks. Substations are the transmission grid (33 kV and up). Points more than about 15 km from a highway are left out.' + (counts ? ' Truck traffic comes from ' + ((n => n.length < 3 ? n.join(' and ') : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1])(counts.sources.map(s => s.replace(/ \(.*\)$/, '')))) + '.' : ''), pres: bins.res, ptail: tailLen, pcells, pts, roads: {lines: net.enc, bins}, counts}) + ';\n');
 { const { lite, bin } = packRegionFile(fs.readFileSync(file, 'utf8')); fs.writeFileSync(path.join(OUT, `region-${ID}-lite.js`), lite); fs.writeFileSync(path.join(OUT, `region-${ID}-roads.bin`), bin); }   // what the app downloads (tools/pack-roads.mjs)
+writeSizeBins(OUT, ID, net.enc);
 const size = fs.statSync(file).size;
 console.log(file, (size / 1e6).toFixed(1), 'MB,', (zlib.gzipSync(fs.readFileSync(file)).length / 1e6).toFixed(1), 'MB gzipped');

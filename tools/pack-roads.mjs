@@ -13,6 +13,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { binLines } from './roads-lib.mjs';
+
+// Highway km per hexagon at the two sizes other than the default, one small file each (data/bins-<id>-<size>.json).
+// The app fetches one when someone picks that size; without it, it has to count the whole network in the browser.
+export function writeSizeBins(dir, id, lines) {
+  for (const res of [4, 6]) { const f = path.join(dir, `bins-${id}-${res}.json`); fs.writeFileSync(f, JSON.stringify({ source: '(c) OpenStreetMap contributors, ODbL 1.0, openstreetmap.org/copyright', ...binLines(lines, res, 100) })); console.log(path.basename(f), fs.statSync(f).size, 'bytes,', zlib.gzipSync(fs.readFileSync(f)).length, 'gzipped'); }
+}
 
 // Splits a region file's text into the lite file's text and the packed highways
 export function packRegionFile(text) {
@@ -53,11 +60,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
   const src = fs.readFileSync(path.join(DATA, 'roads-india.js'), 'utf8');
   const lines = JSON.parse(src.slice(src.indexOf('=') + 1).trim().replace(/;$/, '')).lines;
-  const out = packRoads(lines);
+  const out = packRoads(lines); writeSizeBins(DATA, 'india', lines);
   fs.writeFileSync(path.join(DATA, 'roads-india.bin'), out);
   console.log('roads-india.bin', lines.length, 'pieces,', out.length, 'bytes');
   for (const f of fs.readdirSync(DATA).filter(f => /^region-[a-z]+\.js$/.test(f))) {
-    const { lite, bin } = packRegionFile(fs.readFileSync(path.join(DATA, f), 'utf8')), id = f.slice(7, -3);
+    const text = fs.readFileSync(path.join(DATA, f), 'utf8'), { lite, bin } = packRegionFile(text), id = f.slice(7, -3);
+    writeSizeBins(DATA, id, JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)).roads.lines);
     fs.writeFileSync(path.join(DATA, `region-${id}-lite.js`), lite); fs.writeFileSync(path.join(DATA, `region-${id}-roads.bin`), bin);
     console.log(`region-${id}: lite`, lite.length, 'bytes, roads', bin.length, 'bytes');
   }
